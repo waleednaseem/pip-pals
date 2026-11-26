@@ -46,11 +46,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash, Download, History, Clock, X, Save, FileText, FileDown, RotateCcw, PlusCircle, Eye, EyeOff, Wallet, ChevronDown, Check, Landmark, HandCoins } from "lucide-react";
+import { Plus, Trash, Download, History, Clock, X, Save, FileText, FileDown, RotateCcw, PlusCircle, Eye, EyeOff, Wallet, ChevronDown, Check, Landmark, HandCoins, CalendarDays, Copy, Sparkles } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from "jspdf";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const Index = () => {
   const router = useRouter();
@@ -396,9 +404,42 @@ const unpaidForExpense = (e: ExpenseItem): number => {
   return 0;
 };
 
+const toMonthKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+const formatMonthKey = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  if (!y || !m) return key;
+  return new Date(y, m - 1, 1).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+  });
+};
+
+const nextMonthKey = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, (m || 1) - 1, 1);
+  d.setMonth(d.getMonth() + 1);
+  return toMonthKey(d);
+};
+
+const resetPaidSub = (s: SubExpense): SubExpense => ({
+  ...s,
+  paid: false,
+  subExpenses: s.subExpenses.map(resetPaidSub),
+});
+
+const resetPaidExpenses = (list: ExpenseItem[]): ExpenseItem[] =>
+  list.map((e) => ({
+    ...e,
+    paid: false,
+    subExpenses: e.subExpenses.map(resetPaidSub),
+  }));
+
 interface ExpenseData {
   salary: number;
   moneySource?: MoneySource;
+  monthKey?: string;
   expenses: ExpenseItem[];
   receivables: Receivable[];
 }
@@ -409,6 +450,7 @@ interface ExpenseHistoryEntry {
   timestamp: number;
   salary: number;
   moneySource?: MoneySource;
+  monthKey?: string;
   expenses: ExpenseItem[];
   totalExpenses: number;
   remaining: number;
@@ -422,6 +464,8 @@ const SalaryCalculator = () => {
   const { toast } = useToast();
   const [salary, setSalary] = useState<number>(0);
   const [moneySource, setMoneySource] = useState<MoneySource>("bank");
+  const [monthKey, setMonthKey] = useState<string>(toMonthKey());
+  const [showMonthEnd, setShowMonthEnd] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [adding, setAdding] = useState<boolean>(false);
   const [newName, setNewName] = useState<string>("");
@@ -455,6 +499,7 @@ const SalaryCalculator = () => {
         const data: ExpenseData = JSON.parse(saved);
         setSalary(data.salary || 0);
         setMoneySource(data.moneySource === "pocket" ? "pocket" : "bank");
+        setMonthKey(data.monthKey || toMonthKey());
         setExpenses(data.expenses || []);
         setReceivables(data.receivables || []);
       } catch (e) {
@@ -475,17 +520,18 @@ const SalaryCalculator = () => {
     expenseHydrated.current = true;
   }, []);
 
-  // Save to localStorage whenever salary, source, expenses or receivables change (after initial load)
+  // Save to localStorage whenever salary, source, month, expenses or receivables change (after initial load)
   useEffect(() => {
     if (!expenseHydrated.current) return;
-    const data: ExpenseData = { salary, moneySource, expenses, receivables };
+    const data: ExpenseData = { salary, moneySource, monthKey, expenses, receivables };
     localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(data));
-  }, [salary, moneySource, expenses, receivables]);
+  }, [salary, moneySource, monthKey, expenses, receivables]);
 
   // Clear all data
   const clearAllData = () => {
     setSalary(0);
     setMoneySource("bank");
+    setMonthKey(toMonthKey());
     setExpenses([]);
     setReceivables([]);
     localStorage.removeItem(EXPENSE_STORAGE_KEY);
@@ -495,15 +541,9 @@ const SalaryCalculator = () => {
     });
   };
 
-  // Save to history
-  const saveToHistory = () => {
+  const pushHistoryEntry = (label?: string): ExpenseHistoryEntry | null => {
     if (salary === 0 && expenses.length === 0 && receivables.length === 0) {
-      toast({
-        title: "Nothing to save",
-        description: "Add some expenses or receivables first",
-        variant: "destructive",
-      });
-      return;
+      return null;
     }
 
     const now = new Date();
@@ -511,16 +551,19 @@ const SalaryCalculator = () => {
     const received = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
     const entry: ExpenseHistoryEntry = {
       id: crypto.randomUUID(),
-      date: now.toLocaleDateString("en-GB", { 
-        day: "2-digit", 
-        month: "short", 
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit"
-      }),
+      date:
+        label ||
+        now.toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
       timestamp: now.getTime(),
       salary,
       moneySource,
+      monthKey,
       expenses: JSON.parse(JSON.stringify(expenses)),
       totalExpenses: totalUsed,
       remaining: Math.max(0, salary - paidTotal + received),
@@ -533,10 +576,57 @@ const SalaryCalculator = () => {
     const newHistory = [entry, ...history];
     setHistory(newHistory);
     localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(newHistory));
+    return entry;
+  };
+
+  // Save to history
+  const saveToHistory = () => {
+    const entry = pushHistoryEntry();
+    if (!entry) {
+      toast({
+        title: "Nothing to save",
+        description: "Add some expenses or receivables first",
+        variant: "destructive",
+      });
+      return;
+    }
 
     toast({
       title: "Saved to history",
       description: `Expense report for ${entry.date}`,
+    });
+  };
+
+  const startNewMonth = (mode: "keep" | "fresh") => {
+    const closedLabel = `Month end · ${formatMonthKey(monthKey)}`;
+    const saved = pushHistoryEntry(closedLabel);
+    const nextKey = nextMonthKey(monthKey);
+
+    if (mode === "keep") {
+      setExpenses(resetPaidExpenses(expenses));
+      setReceivables((prev) =>
+        prev.map((r) => ({ ...r, received: false, payments: [] })),
+      );
+      setMonthKey(nextKey);
+      setShowMonthEnd(false);
+      toast({
+        title: "New month started",
+        description: saved
+          ? `${formatMonthKey(monthKey)} saved. Same expenses kept for ${formatMonthKey(nextKey)} — payments reset.`
+          : `Same expenses kept for ${formatMonthKey(nextKey)} — payments reset.`,
+      });
+      return;
+    }
+
+    setExpenses([]);
+    setReceivables([]);
+    setMonthKey(nextKey);
+    setShowMonthEnd(false);
+    toast({
+      title: "New month started",
+      description: saved
+        ? `${formatMonthKey(monthKey)} saved. Define new expenses for ${formatMonthKey(nextKey)}.`
+        : `Define new expenses for ${formatMonthKey(nextKey)}.`,
     });
   };
 
@@ -564,6 +654,7 @@ const SalaryCalculator = () => {
     }
     setSalary(entry.salary);
     setMoneySource(entry.moneySource === "pocket" ? "pocket" : "bank");
+    setMonthKey(entry.monthKey || toMonthKey());
     setExpenses(JSON.parse(JSON.stringify(entry.expenses)));
     setReceivables(JSON.parse(JSON.stringify(entry.receivables || [])));
     setViewingEntry(null);
@@ -1227,9 +1318,12 @@ const SalaryCalculator = () => {
     <>
       <Card className="w-full">
       <CardHeader className="pb-4">
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-xl">Expense Calculator</CardTitle>
-          
+          <Badge variant="outline" className="w-fit gap-1.5 font-normal">
+            <CalendarDays className="h-3.5 w-3.5" />
+            {formatMonthKey(monthKey)}
+          </Badge>
         </div>
       </CardHeader>
 
@@ -1264,6 +1358,7 @@ const SalaryCalculator = () => {
                     <div className="flex-1">
                       <div className="font-medium text-sm">{entry.date}</div>
                       <div className="text-xs text-muted-foreground">
+                        {entry.monthKey ? `${formatMonthKey(entry.monthKey)} · ` : ""}
                         Budget: {entry.salary.toLocaleString()} | Expenses: {entry.totalExpenses.toLocaleString()} | Balance: {entry.remaining.toLocaleString()}
                       </div>
                     </div>
@@ -1392,7 +1487,10 @@ const SalaryCalculator = () => {
                   type="single"
                   value={moneySource}
                   onValueChange={(v) => {
-                    if (v === "bank" || v === "pocket") setMoneySource(v);
+                    if (v === "bank" || v === "pocket") {
+                      setMoneySource(v);
+                      if (v === "pocket") setShowMonthEnd(false);
+                    }
                   }}
                   variant="outline"
                   size="sm"
@@ -1437,17 +1535,6 @@ const SalaryCalculator = () => {
             </div>
           </div>
           <div className="space-y-2 rounded-lg border bg-muted/20 p-3 sticky top-3 self-start z-10">
-            <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
-              {sourceLabel} balance
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Starting</span>
-              <span className="font-medium">{salary.toLocaleString()}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Used (paid)</span>
-              <span className="font-medium">{cashUsed.toLocaleString()}</span>
-            </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground">Left in {sourceLabel}</span>
               <span className={`font-semibold transition-colors ${remaining > 0 ? "text-emerald-500" : available < 0 ? "text-red-500" : ""}`}>
@@ -1460,13 +1547,6 @@ const SalaryCalculator = () => {
                 <span className="font-semibold text-amber-600 dark:text-amber-200">
                   {unpaidTotal.toLocaleString()}
                 </span>
-              </div>
-            )}
-
-            {totalUsed > 0 && (
-              <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
-                <span>Planned total</span>
-                <span>{totalUsed.toLocaleString()}</span>
               </div>
             )}
             {receivedTotal > 0 && (
@@ -1895,6 +1975,18 @@ const SalaryCalculator = () => {
       </CardContent>
     </Card>
 
+    {moneySource === "bank" && (
+      <Button
+        onClick={() => setShowMonthEnd(true)}
+        className="fixed top-20 right-6 z-50 h-10 gap-1.5 rounded-full px-4 shadow-lg border border-border bg-background text-foreground hover:bg-muted"
+        title="Month End"
+        aria-label="Month End"
+      >
+        <CalendarDays className="h-4 w-4" />
+        Month End
+      </Button>
+    )}
+
     <Button
       onClick={() => setAdding((v) => !v)}
       className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-lg bg-emerald-600 hover:bg-emerald-700 text-white border-0 p-0 z-50"
@@ -1902,6 +1994,51 @@ const SalaryCalculator = () => {
     >
       <Plus className="h-6 w-6" />
     </Button>
+
+    <Dialog open={showMonthEnd} onOpenChange={setShowMonthEnd}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Month End</DialogTitle>
+          <DialogDescription>
+            Close {formatMonthKey(monthKey)} and start {formatMonthKey(nextMonthKey(monthKey))}.
+            Current month is saved to history first.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <Button
+            variant="outline"
+            className="h-auto justify-start gap-3 p-4 text-left whitespace-normal"
+            onClick={() => startNewMonth("keep")}
+          >
+            <Copy className="h-5 w-5 shrink-0 text-primary" />
+            <span className="space-y-1">
+              <span className="block font-medium">Keep same expenses</span>
+              <span className="block text-xs text-muted-foreground font-normal">
+                Carry this month&apos;s expense list into next month. Payment ticks reset to unpaid.
+              </span>
+            </span>
+          </Button>
+          <Button
+            variant="outline"
+            className="h-auto justify-start gap-3 p-4 text-left whitespace-normal"
+            onClick={() => startNewMonth("fresh")}
+          >
+            <Sparkles className="h-5 w-5 shrink-0 text-amber-500" />
+            <span className="space-y-1">
+              <span className="block font-medium">Define new expenses</span>
+              <span className="block text-xs text-muted-foreground font-normal">
+                Clear expenses and start fresh for the new month. Amount stays — you can edit it.
+              </span>
+            </span>
+          </Button>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setShowMonthEnd(false)}>
+            Cancel
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </>
   );
 };
