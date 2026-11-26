@@ -46,10 +46,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash, Download, History, Clock, X, Save, FileText, FileDown, RotateCcw, PlusCircle, Eye, EyeOff, Wallet, ChevronDown } from "lucide-react";
+import { Plus, Trash, Download, History, Clock, X, Save, FileText, FileDown, RotateCcw, PlusCircle, Eye, EyeOff, Wallet, ChevronDown, Check, Landmark, HandCoins } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from "jspdf";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const Index = () => {
   const router = useRouter();
@@ -332,6 +333,8 @@ const Index = () => {
 const EXPENSE_STORAGE_KEY = "expense-calculator-data";
 const EXPENSE_HISTORY_KEY = "expense-calculator-history";
 
+type MoneySource = "bank" | "pocket";
+
 interface SubExpense {
   id: string;
   name: string;
@@ -375,8 +378,27 @@ const receivablePaid = (r: Receivable): number => {
 const receivablePending = (r: Receivable): number =>
   Math.max(0, r.amount - receivablePaid(r));
 
+const unpaidForSub = (s: SubExpense): number => {
+  if (s.hidden) return 0;
+  if (s.subExpenses.length > 0) {
+    return s.subExpenses.reduce((sum, c) => sum + unpaidForSub(c), 0);
+  }
+  if (s.amount > 0 && !s.paid) return s.amount;
+  return 0;
+};
+
+const unpaidForExpense = (e: ExpenseItem): number => {
+  if (e.hidden) return 0;
+  if (e.allowSubExpenses && e.subExpenses.length > 0) {
+    return e.subExpenses.reduce((sum, s) => sum + unpaidForSub(s), 0);
+  }
+  if (e.amount > 0 && !e.paid) return e.amount;
+  return 0;
+};
+
 interface ExpenseData {
   salary: number;
+  moneySource?: MoneySource;
   expenses: ExpenseItem[];
   receivables: Receivable[];
 }
@@ -386,6 +408,7 @@ interface ExpenseHistoryEntry {
   date: string;
   timestamp: number;
   salary: number;
+  moneySource?: MoneySource;
   expenses: ExpenseItem[];
   totalExpenses: number;
   remaining: number;
@@ -398,6 +421,7 @@ interface ExpenseHistoryEntry {
 const SalaryCalculator = () => {
   const { toast } = useToast();
   const [salary, setSalary] = useState<number>(0);
+  const [moneySource, setMoneySource] = useState<MoneySource>("bank");
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [adding, setAdding] = useState<boolean>(false);
   const [newName, setNewName] = useState<string>("");
@@ -430,6 +454,7 @@ const SalaryCalculator = () => {
       try {
         const data: ExpenseData = JSON.parse(saved);
         setSalary(data.salary || 0);
+        setMoneySource(data.moneySource === "pocket" ? "pocket" : "bank");
         setExpenses(data.expenses || []);
         setReceivables(data.receivables || []);
       } catch (e) {
@@ -450,16 +475,17 @@ const SalaryCalculator = () => {
     expenseHydrated.current = true;
   }, []);
 
-  // Save to localStorage whenever salary, expenses or receivables change (after initial load)
+  // Save to localStorage whenever salary, source, expenses or receivables change (after initial load)
   useEffect(() => {
     if (!expenseHydrated.current) return;
-    const data: ExpenseData = { salary, expenses, receivables };
+    const data: ExpenseData = { salary, moneySource, expenses, receivables };
     localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(data));
-  }, [salary, expenses, receivables]);
+  }, [salary, moneySource, expenses, receivables]);
 
   // Clear all data
   const clearAllData = () => {
     setSalary(0);
+    setMoneySource("bank");
     setExpenses([]);
     setReceivables([]);
     localStorage.removeItem(EXPENSE_STORAGE_KEY);
@@ -494,9 +520,10 @@ const SalaryCalculator = () => {
       }),
       timestamp: now.getTime(),
       salary,
+      moneySource,
       expenses: JSON.parse(JSON.stringify(expenses)),
       totalExpenses: totalUsed,
-      remaining: Math.max(0, salary - totalUsed + received),
+      remaining: Math.max(0, salary - paidTotal + received),
       receivables: JSON.parse(JSON.stringify(receivables)),
       totalReceivable,
       received,
@@ -536,6 +563,7 @@ const SalaryCalculator = () => {
       if (!ok) return;
     }
     setSalary(entry.salary);
+    setMoneySource(entry.moneySource === "pocket" ? "pocket" : "bank");
     setExpenses(JSON.parse(JSON.stringify(entry.expenses)));
     setReceivables(JSON.parse(JSON.stringify(entry.receivables || [])));
     setViewingEntry(null);
@@ -561,9 +589,8 @@ const SalaryCalculator = () => {
   const totalReceivable = receivables.reduce((sum, r) => sum + r.amount, 0);
   const receivedTotal = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
   const pendingReceivable = Math.max(0, totalReceivable - receivedTotal);
-  const available = salary + receivedTotal - totalUsed;
-  const remaining = Math.max(0, available);
   const pct = (amount: number, hidden?: boolean) => (salary > 0 && !hidden ? (amount / salary) * 100 : 0);
+  const sourceLabel = moneySource === "bank" ? "Bank" : "Pocket";
 
   // Paid/Unpaid breakdown — only counts plus (>0) leaf items.
   // For nodes with sub-expenses, recurse into children (parent paid flag is ignored).
@@ -607,6 +634,11 @@ const SalaryCalculator = () => {
     },
     { paidTotal: 0, unpaidTotal: 0 },
   );
+
+  // Cash leaves Bank/Pocket only when an item is marked Paid (1A).
+  const cashUsed = paidTotal;
+  const available = salary + receivedTotal - cashUsed;
+  const remaining = Math.max(0, available);
 
   const trackedTotal = paidTotal + unpaidTotal;
   const paidPct = trackedTotal > 0 ? (paidTotal / trackedTotal) * 100 : 0;
@@ -924,15 +956,15 @@ const SalaryCalculator = () => {
       doc.text(value, x + cardWidth / 2, cy + 22, { align: "center" });
     };
 
-    const expensePercent = salary > 0 ? Math.round((totalUsed / salary) * 100) : 0;
+    const expensePercent = salary > 0 ? Math.round((cashUsed / salary) * 100) : 0;
     const remainingPercent = salary > 0 ? Math.round((remaining / salary) * 100) : 0;
     const paidPctRound = Math.round(paidPct);
 
-    drawCard(20, cardY, "TOTAL BUDGET", `$${salary.toLocaleString()}`, darkColor);
-    drawCard(30 + cardWidth, cardY, "TOTAL EXPENSES", `$${totalUsed.toLocaleString()} (${expensePercent}%)`, warningColor);
+    drawCard(20, cardY, `${sourceLabel.toUpperCase()} START`, `$${salary.toLocaleString()}`, darkColor);
+    drawCard(30 + cardWidth, cardY, "PAID (USED)", `$${cashUsed.toLocaleString()} (${expensePercent}%)`, warningColor);
     cardY += cardHeight + 5;
-    drawCard(20, cardY, "REMAINING BALANCE", `$${remaining.toLocaleString()} (${remainingPercent}%)`, remaining >= 0 ? successColor : dangerColor);
-    drawCard(30 + cardWidth, cardY, `PAID / UNPAID (${paidPctRound}% paid)`, `$${paidTotal.toLocaleString()} / $${unpaidTotal.toLocaleString()}`, successColor);
+    drawCard(20, cardY, `LEFT IN ${sourceLabel.toUpperCase()}`, `$${remaining.toLocaleString()} (${remainingPercent}%)`, remaining >= 0 ? successColor : dangerColor);
+    drawCard(30 + cardWidth, cardY, `STILL TO PAY (${paidPctRound}% paid)`, `$${unpaidTotal.toLocaleString()}`, warningColor);
 
     y = cardY + cardHeight + 15;
 
@@ -1090,15 +1122,15 @@ const SalaryCalculator = () => {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(...grayColor);
-    doc.text(`Total Expenses: $${totalUsed.toLocaleString()}`, 25, y + 16);
+    doc.text(`Planned: $${totalUsed.toLocaleString()} · Paid from ${sourceLabel}: $${cashUsed.toLocaleString()}`, 25, y + 16);
     doc.setTextColor(...successColor);
     doc.text(`Paid: $${paidTotal.toLocaleString()}`, 25, y + 23);
     doc.setTextColor(...warningColor);
-    doc.text(`Unpaid: $${unpaidTotal.toLocaleString()}`, 70, y + 23);
+    doc.text(`Still to pay: $${unpaidTotal.toLocaleString()}`, 70, y + 23);
     const remColor = remaining >= 0 ? successColor : dangerColor;
     doc.setTextColor(...remColor);
     doc.setFont("helvetica", "bold");
-    doc.text(`Remaining: $${remaining.toLocaleString()}`, pageWidth - 25, y + 16, { align: "right" });
+    doc.text(`${sourceLabel} left: $${remaining.toLocaleString()}`, pageWidth - 25, y + 16, { align: "right" });
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...grayColor);
     doc.text(`${paidPctRound}% paid of tracked`, pageWidth - 25, y + 23, { align: "right" });
@@ -1294,63 +1326,88 @@ const SalaryCalculator = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2 space-y-2">
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                value={salary ? salary : ""}
-                onChange={(e) => setSalary(parseFloat(e.target.value) || 0)}
-                placeholder="Enter your salary"
-                className="flex-1 max-w-[200px]"
-              />
-              <div className="flex flex-wrap items-center gap-2 ml-auto">
-                <Button
-                  variant="ghost"
-                  onClick={saveToHistory}
-                  className="h-9 w-9 p-0 border-0 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  value={salary ? salary : ""}
+                  onChange={(e) => setSalary(parseFloat(e.target.value) || 0)}
+                  placeholder="Enter amount"
+                  className="flex-1 max-w-[200px]"
+                />
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  <Button
+                    variant="ghost"
+                    onClick={saveToHistory}
+                    className="h-9 w-9 p-0 border-0 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
+                    size="sm"
+                    title="Save"
+                    aria-label="Save"
+                  >
+                    <Save className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setShowHistory(!showHistory)}
+                    className={`h-9 px-2 border-0 ${showHistory
+                      ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                      : "text-purple-600 hover:bg-purple-50 hover:text-purple-700"
+                    }`}
+                    size="sm"
+                    title="History"
+                    aria-label="History"
+                  >
+                    <Clock className="h-4 w-4" />
+                    {history.length > 0 && (
+                      <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-xs">
+                        {history.length}
+                      </Badge>
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={exportToPDF}
+                    className="h-9 w-9 p-0 border-0 text-red-600 hover:bg-red-50 hover:text-red-700"
+                    size="sm"
+                    title="Export PDF"
+                    aria-label="Export PDF"
+                  >
+                    <FileDown className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={clearAllData}
+                    className="h-9 w-9 p-0 border-0 text-red-600 hover:bg-red-50 hover:text-red-700"
+                    size="sm"
+                    title="Clear All"
+                    aria-label="Clear All"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">Is this amount in</span>
+                <ToggleGroup
+                  type="single"
+                  value={moneySource}
+                  onValueChange={(v) => {
+                    if (v === "bank" || v === "pocket") setMoneySource(v);
+                  }}
+                  variant="outline"
                   size="sm"
-                  title="Save"
-                  aria-label="Save"
+                  className="justify-start"
                 >
-                  <Save className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowHistory(!showHistory)}
-                  className={`h-9 px-2 border-0 ${showHistory
-                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "text-purple-600 hover:bg-purple-50 hover:text-purple-700"
-                  }`}
-                  size="sm"
-                  title="History"
-                  aria-label="History"
-                >
-                  <Clock className="h-4 w-4" />
-                  {history.length > 0 && (
-                    <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-xs">
-                      {history.length}
-                    </Badge>
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={exportToPDF}
-                  className="h-9 w-9 p-0 border-0 text-red-600 hover:bg-red-50 hover:text-red-700"
-                  size="sm"
-                  title="Export PDF"
-                  aria-label="Export PDF"
-                >
-                  <FileDown className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={clearAllData}
-                  className="h-9 w-9 p-0 border-0 text-red-600 hover:bg-red-50 hover:text-red-700"
-                  size="sm"
-                  title="Clear All"
-                  aria-label="Clear All"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </Button>
+                  <ToggleGroupItem value="bank" aria-label="Bank" className="gap-1.5 px-3">
+                    <Landmark className="h-3.5 w-3.5" />
+                    Bank
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="pocket" aria-label="Pocket" className="gap-1.5 px-3">
+                    <HandCoins className="h-3.5 w-3.5" />
+                    Pocket
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <span className="text-xs text-muted-foreground">?</span>
               </div>
             </div>
 
@@ -1379,17 +1436,39 @@ const SalaryCalculator = () => {
               ))}
             </div>
           </div>
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Used</span>
-              <span className="font-medium">{totalUsed.toLocaleString()}</span>
+          <div className="space-y-2 rounded-lg border bg-muted/20 p-3 sticky top-3 self-start z-10">
+            <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
+              {sourceLabel} balance
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Remaining</span>
-              <span className={`font-medium ${receivedTotal > 0 ? "text-emerald-400" : ""}`}>
+              <span className="text-sm text-muted-foreground">Starting</span>
+              <span className="font-medium">{salary.toLocaleString()}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Used (paid)</span>
+              <span className="font-medium">{cashUsed.toLocaleString()}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Left in {sourceLabel}</span>
+              <span className={`font-semibold transition-colors ${remaining > 0 ? "text-emerald-500" : available < 0 ? "text-red-500" : ""}`}>
                 {remaining.toLocaleString()}
               </span>
             </div>
+            {unpaidTotal > 0 && (
+              <div className="flex items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1">
+                <span className="text-sm font-medium text-amber-600 dark:text-amber-300">Still to pay</span>
+                <span className="font-semibold text-amber-600 dark:text-amber-200">
+                  {unpaidTotal.toLocaleString()}
+                </span>
+              </div>
+            )}
+
+            {totalUsed > 0 && (
+              <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
+                <span>Planned total</span>
+                <span>{totalUsed.toLocaleString()}</span>
+              </div>
+            )}
             {receivedTotal > 0 && (
               <div className="flex items-center justify-between text-xs text-emerald-400">
                 <span>Includes received</span>
@@ -1398,7 +1477,7 @@ const SalaryCalculator = () => {
             )}
             {available < 0 && (
               <div className="flex items-center justify-between rounded-md border border-red-500/30 bg-red-500/10 px-2 py-1">
-                <span className="text-sm font-medium text-red-500">Over Expense</span>
+                <span className="text-sm font-medium text-red-500">Overspent</span>
                 <span className="font-semibold text-red-500">
                   -{Math.abs(available).toLocaleString()}
                 </span>
@@ -1423,46 +1502,6 @@ const SalaryCalculator = () => {
           </div>
         </div>
 
-        {/* Paid / Unpaid Summary */}
-        {trackedTotal > 0 && (
-          <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Payment Status
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {Math.round(paidPct)}% paid
-              </span>
-            </div>
-            <div className="relative h-2 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                className="absolute h-full bg-emerald-500 transition-all"
-                style={{ width: `${paidPct}%` }}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <div className="rounded-md bg-emerald-500/15 border border-emerald-400/30 p-2 text-center">
-                <div className="text-[10px] text-emerald-300 font-medium uppercase tracking-wide">Paid</div>
-                <div className="font-semibold text-sm text-emerald-200">
-                  {paidTotal.toLocaleString()}
-                </div>
-              </div>
-              <div className="rounded-md bg-amber-500/15 border border-amber-400/30 p-2 text-center">
-                <div className="text-[10px] text-amber-300 font-medium uppercase tracking-wide">Unpaid</div>
-                <div className="font-semibold text-sm text-amber-200">
-                  {unpaidTotal.toLocaleString()}
-                </div>
-              </div>
-              <div className="rounded-md bg-primary/15 border border-primary/30 p-2 text-center">
-                <div className="text-[10px] text-primary font-medium uppercase tracking-wide">Tracked</div>
-                <div className="font-semibold text-sm text-foreground">
-                  {trackedTotal.toLocaleString()}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
         {adding && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
             <Input
@@ -1485,6 +1524,7 @@ const SalaryCalculator = () => {
             const hasSubs = e.allowSubExpenses;
             const isPlus = !hasSubs && e.amount > 0;
             const canAddSub = hasSubs; // only when added with amount 0
+            const stillToPay = unpaidForExpense(e);
             return (
             <div
               key={e.id}
@@ -1512,9 +1552,33 @@ const SalaryCalculator = () => {
                   >
                     {e.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                   </Button>
+                  {isPlus && (
+                    <span
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                        e.paid
+                          ? "border-emerald-500 bg-emerald-500 text-white"
+                          : "border-amber-500/50 text-amber-600"
+                      }`}
+                      title={e.paid ? "Paid — click to undo" : "Unpaid — click to mark paid"}
+                    >
+                      {e.paid ? <Check className="h-3 w-3" /> : <span className="text-[10px] font-bold">!</span>}
+                    </span>
+                  )}
                   <span className={`h-3 w-3 rounded-full ${e.color} shrink-0 mt-1`} />
-                  <div className={`font-medium text-sm break-words min-w-0 flex-1 ${e.paid ? "line-through text-muted-foreground" : ""}`}>
-                    {e.name}
+                  <div className="min-w-0 flex-1">
+                    <div className={`font-medium text-sm break-words ${e.paid && isPlus ? "line-through text-muted-foreground" : ""}`}>
+                      {e.name}
+                    </div>
+                    {stillToPay > 0 && (
+                      <div className="text-xs font-medium text-amber-600 dark:text-amber-300 mt-0.5">
+                        Still to pay {stillToPay.toLocaleString()}
+                      </div>
+                    )}
+                    {stillToPay === 0 && (hasSubs ? e.subExpenses.length > 0 : e.amount > 0) && !e.hidden && (
+                      <div className="text-xs font-medium text-emerald-500 mt-0.5">
+                        Paid
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1875,6 +1939,7 @@ const SubExpenseRow = ({
 }: SubExpenseRowProps) => {
   const hasChildren = node.subExpenses.length > 0;
   const isPlus = !hasChildren && node.amount > 0;
+  const stillToPay = unpaidForSub(node);
 
   // Sub can have nested children only if its own amount is 0 (acts as a group)
   const canHaveChildren = node.amount === 0 || hasChildren;
@@ -1904,9 +1969,31 @@ const SubExpenseRow = ({
           >
             {node.hidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
           </Button>
-          <span className={`text-sm break-words min-w-0 flex-1 ${node.paid ? "line-through text-muted-foreground" : ""}`}>
-            {node.name}
-          </span>
+          {isPlus && (
+            <span
+              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                node.paid
+                  ? "border-emerald-500 bg-emerald-500 text-white"
+                  : "border-amber-500/50 text-amber-600"
+              }`}
+              title={node.paid ? "Paid — click to undo" : "Unpaid — click to mark paid"}
+            >
+              {node.paid ? <Check className="h-2.5 w-2.5" /> : <span className="text-[9px] font-bold">!</span>}
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <span className={`text-sm break-words block ${node.paid && isPlus ? "line-through text-muted-foreground" : ""}`}>
+              {node.name}
+            </span>
+            {stillToPay > 0 && (
+              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                Still to pay {stillToPay.toLocaleString()}
+              </span>
+            )}
+            {stillToPay === 0 && isPlus && node.paid && (
+              <span className="text-[11px] font-medium text-emerald-500">Paid</span>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {hasChildren ? (
