@@ -371,13 +371,18 @@ interface ReceivablePayment {
   id: string;
   amount: number;
   date: string;
+  monthKey?: string;
 }
+
+type ReceivableOrigin = "existing" | "balance";
 
 interface Receivable {
   id: string;
   name: string;
   amount: number;
   received: boolean;
+  /** existing = already owed before this balance. balance = give now from available amount. */
+  origin?: ReceivableOrigin;
   payments?: ReceivablePayment[];
 }
 
@@ -389,6 +394,24 @@ const receivablePaid = (r: Receivable): number => {
 
 const receivablePending = (r: Receivable): number =>
   Math.max(0, r.amount - receivablePaid(r));
+
+/** Cash effect on the current balance.
+ *  balance: outstanding amount is still out, so it reduces Left.
+ *  existing: old udhar was never in this balance; only money paid back is added.
+ */
+const receivableBankEffect = (r: Receivable): number => {
+  if (r.origin === "existing") return receivablePaid(r);
+  return -receivablePending(r);
+};
+
+/** Only payments tagged for this month add to the month balance. */
+const receivableReceivedInMonth = (r: Receivable, key: string): number => {
+  const payments = r.payments ?? [];
+  if (payments.length === 0) return 0;
+  return payments
+    .filter((p) => p.monthKey === key)
+    .reduce((sum, p) => sum + p.amount, 0);
+};
 
 const unpaidForSub = (s: SubExpense): number => {
   if (s.hidden) return 0;
@@ -485,6 +508,7 @@ const SalaryCalculator = () => {
   const [addingReceivable, setAddingReceivable] = useState<boolean>(false);
   const [newReceivableName, setNewReceivableName] = useState<string>("");
   const [newReceivableAmount, setNewReceivableAmount] = useState<string>("");
+  const [newReceivableOrigin, setNewReceivableOrigin] = useState<ReceivableOrigin | "">("");
   const [openReceivableId, setOpenReceivableId] = useState<string | null>(null);
   const [payingReceivableId, setPayingReceivableId] = useState<string | null>(null);
   const [newPaymentAmount, setNewPaymentAmount] = useState<string>("");
@@ -553,6 +577,7 @@ const SalaryCalculator = () => {
     const now = new Date();
     const totalReceivable = receivables.reduce((sum, r) => sum + r.amount, 0);
     const received = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
+    const cashEffect = receivables.reduce((sum, r) => sum + receivableBankEffect(r), 0);
     const entry: ExpenseHistoryEntry = {
       id: crypto.randomUUID(),
       date:
@@ -570,7 +595,7 @@ const SalaryCalculator = () => {
       monthKey,
       expenses: JSON.parse(JSON.stringify(expenses)),
       totalExpenses: totalUsed,
-      remaining: Math.max(0, salary - paidTotal + received),
+      remaining: Math.max(0, salary - paidTotal + cashEffect),
       receivables: JSON.parse(JSON.stringify(receivables)),
       totalReceivable,
       received,
@@ -608,29 +633,25 @@ const SalaryCalculator = () => {
 
     if (mode === "keep") {
       setExpenses(resetPaidExpenses(expenses));
-      setReceivables((prev) =>
-        prev.map((r) => ({ ...r, received: false, payments: [] })),
-      );
       setMonthKey(nextKey);
       setShowMonthEnd(false);
       toast({
         title: "New month started",
         description: saved
-          ? `${formatMonthKey(monthKey)} saved. Same expenses kept for ${formatMonthKey(nextKey)} — payments reset.`
-          : `Same expenses kept for ${formatMonthKey(nextKey)} — payments reset.`,
+          ? `${formatMonthKey(monthKey)} saved. Same expenses kept for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`
+          : `Same expenses kept for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`,
       });
       return;
     }
 
     setExpenses([]);
-    setReceivables([]);
     setMonthKey(nextKey);
     setShowMonthEnd(false);
     toast({
       title: "New month started",
       description: saved
-        ? `${formatMonthKey(monthKey)} saved. Define new expenses for ${formatMonthKey(nextKey)}.`
-        : `Define new expenses for ${formatMonthKey(nextKey)}.`,
+        ? `${formatMonthKey(monthKey)} saved. Define new expenses for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`
+        : `Define new expenses for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`,
     });
   };
 
@@ -660,12 +681,12 @@ const SalaryCalculator = () => {
     setMoneySource(entry.moneySource === "pocket" ? "pocket" : "bank");
     setMonthKey(entry.monthKey || toMonthKey());
     setExpenses(JSON.parse(JSON.stringify(entry.expenses)));
-    setReceivables(JSON.parse(JSON.stringify(entry.receivables || [])));
+    // Receivables stay ongoing — not replaced by month history
     setViewingEntry(null);
     setShowHistory(false);
     toast({
       title: "Loaded",
-      description: `Expense report from ${entry.date}`,
+      description: `Expense report from ${entry.date}. Money to Receive unchanged.`,
     });
   };
 
@@ -682,8 +703,13 @@ const SalaryCalculator = () => {
 
   const totalUsed = expenses.reduce((sum, e) => sum + (e.hidden ? 0 : e.amount), 0);
   const totalReceivable = receivables.reduce((sum, r) => sum + r.amount, 0);
-  const receivedTotal = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
-  const pendingReceivable = Math.max(0, totalReceivable - receivedTotal);
+  const receivedLifetime = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
+  const pendingReceivable = Math.max(0, totalReceivable - receivedLifetime);
+  // Only money received in the active month adds to this month's balance
+  const receivedTotal = receivables.reduce(
+    (sum, r) => sum + receivableReceivedInMonth(r, monthKey),
+    0,
+  );
   const pct = (amount: number, hidden?: boolean) => (salary > 0 && !hidden ? (amount / salary) * 100 : 0);
   const sourceLabel = moneySource === "bank" ? "Bank" : "Pocket";
 
@@ -730,9 +756,12 @@ const SalaryCalculator = () => {
     { paidTotal: 0, unpaidTotal: 0 },
   );
 
-  // Cash leaves Bank/Pocket only when an item is marked Paid (1A).
+  // Paid expenses leave the bank.
+  // "Give now" udhar reduces Left until it is paid back.
+  // "Already owed" does not reduce Left; only money received back is added.
   const cashUsed = paidTotal;
-  const available = salary + receivedTotal - cashUsed;
+  const receivableEffect = receivables.reduce((sum, r) => sum + receivableBankEffect(r), 0);
+  const available = salary - cashUsed + receivableEffect;
   const remaining = Math.max(0, available);
 
   const trackedTotal = paidTotal + unpaidTotal;
@@ -741,6 +770,14 @@ const SalaryCalculator = () => {
   const addReceivable = () => {
     const amountNum = parseFloat(newReceivableAmount);
     if (!newReceivableName.trim() || isNaN(amountNum) || amountNum <= 0) return;
+    if (newReceivableOrigin !== "existing" && newReceivableOrigin !== "balance") {
+      toast({
+        title: "Choose a type",
+        description: "Was this already owed, or give it now from the available amount?",
+        variant: "destructive",
+      });
+      return;
+    }
     const id = crypto.randomUUID();
     setReceivables((prev) => [
       ...prev,
@@ -749,14 +786,20 @@ const SalaryCalculator = () => {
         name: newReceivableName.trim(),
         amount: amountNum,
         received: false,
+        origin: newReceivableOrigin,
         payments: [],
       },
     ]);
     setNewReceivableName("");
     setNewReceivableAmount("");
+    setNewReceivableOrigin("");
     setAddingReceivable(false);
     setOpenReceivableId(id);
     setPayingReceivableId(id);
+  };
+
+  const setReceivableOrigin = (id: string, origin: ReceivableOrigin) => {
+    setReceivables((prev) => prev.map((r) => (r.id === id ? { ...r, origin } : r)));
   };
 
   const removeReceivable = (id: string) => {
@@ -785,7 +828,12 @@ const SalaryCalculator = () => {
         if (r.id !== id) return r;
         const payments = [
           ...(r.payments ?? []),
-          { id: crypto.randomUUID(), amount: amountNum, date: new Date().toISOString() },
+          {
+            id: crypto.randomUUID(),
+            amount: amountNum,
+            date: new Date().toISOString(),
+            monthKey,
+          },
         ];
         const paid = payments.reduce((sum, p) => sum + p.amount, 0);
         return { ...r, payments, received: paid >= r.amount };
@@ -795,7 +843,7 @@ const SalaryCalculator = () => {
     setPayingReceivableId(null);
     toast({
       title: "Payment recorded",
-      description: `${amountNum.toLocaleString()} added to remaining balance`,
+      description: `${amountNum.toLocaleString()} added to this month's ${sourceLabel.toLowerCase()} balance`,
     });
   };
 
@@ -818,7 +866,12 @@ const SalaryCalculator = () => {
         if (pending <= 0) return { ...r, received: true };
         const payments = [
           ...(r.payments ?? []),
-          { id: crypto.randomUUID(), amount: pending, date: new Date().toISOString() },
+          {
+            id: crypto.randomUUID(),
+            amount: pending,
+            date: new Date().toISOString(),
+            monthKey,
+          },
         ];
         return { ...r, payments, received: true };
       })
@@ -826,7 +879,7 @@ const SalaryCalculator = () => {
     setPayingReceivableId(null);
     toast({
       title: "Fully received",
-      description: "Remaining amount added to balance",
+      description: `Remaining amount added to this month's ${sourceLabel.toLowerCase()} balance`,
     });
   };
 
@@ -1555,7 +1608,7 @@ const SalaryCalculator = () => {
             )}
             {receivedTotal > 0 && (
               <div className="flex items-center justify-between text-xs text-emerald-400">
-                <span>Includes received</span>
+                <span>Received this month</span>
                 <span>+{receivedTotal.toLocaleString()}</span>
               </div>
             )}
@@ -1578,8 +1631,8 @@ const SalaryCalculator = () => {
                   <span>{totalReceivable.toLocaleString()}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs text-emerald-300">
-                  <span>Received</span>
-                  <span>{receivedTotal.toLocaleString()}</span>
+                  <span>Received (all)</span>
+                  <span>{receivedLifetime.toLocaleString()}</span>
                 </div>
               </div>
             )}
@@ -1749,35 +1802,72 @@ const SalaryCalculator = () => {
           })}
         </div>
 
-        {/* Money to Receive */}
+        {/* Money to Receive — ongoing, not tied to a single month */}
         <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <Wallet className="h-4 w-4 text-emerald-500" />
-              Money to Receive
-            </h3>
-            <span className="text-xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Wallet className="h-4 w-4 text-emerald-500" />
+                Money to Receive
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Ongoing across months. Already owed does not cut this balance. Give now does.
+              </p>
+            </div>
+            <span className="text-xs text-muted-foreground shrink-0">
               {pendingReceivable.toLocaleString()} pending
             </span>
           </div>
 
           {addingReceivable ? (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <Input
-                value={newReceivableName}
-                onChange={(e) => setNewReceivableName(e.target.value)}
-                placeholder="Person name"
-              />
-              <Input
-                type="number"
-                value={newReceivableAmount}
-                onChange={(e) => setNewReceivableAmount(e.target.value)}
-                placeholder="Amount"
-                className="sm:w-32"
-              />
+            <div className="space-y-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <Input
+                  value={newReceivableName}
+                  onChange={(e) => setNewReceivableName(e.target.value)}
+                  placeholder="Person name"
+                />
+                <Input
+                  type="number"
+                  value={newReceivableAmount}
+                  onChange={(e) => setNewReceivableAmount(e.target.value)}
+                  placeholder="Amount"
+                  className="sm:w-32"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">
+                  Was this already owed, or give it now from the available amount?
+                </p>
+                <ToggleGroup
+                  type="single"
+                  value={newReceivableOrigin}
+                  onValueChange={(v) => {
+                    if (v === "existing" || v === "balance") setNewReceivableOrigin(v);
+                  }}
+                  variant="outline"
+                  size="sm"
+                  className="justify-start flex-wrap"
+                >
+                  <ToggleGroupItem value="existing" className="px-3 text-xs">
+                    Already owed
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="balance" className="px-3 text-xs">
+                    Give now from balance
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
               <div className="flex gap-2">
                 <Button onClick={addReceivable}>Add</Button>
-                <Button variant="ghost" onClick={() => setAddingReceivable(false)}>Cancel</Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setAddingReceivable(false);
+                    setNewReceivableOrigin("");
+                  }}
+                >
+                  Cancel
+                </Button>
               </div>
             </div>
           ) : (
@@ -1847,6 +1937,26 @@ const SalaryCalculator = () => {
                         <Trash className="h-3 w-3" />
                       </Button>
                     </div>
+                  </div>
+
+                  <div className="pl-6" onClick={(e) => e.stopPropagation()}>
+                    <ToggleGroup
+                      type="single"
+                      value={r.origin ?? "balance"}
+                      onValueChange={(v) => {
+                        if (v === "existing" || v === "balance") setReceivableOrigin(r.id, v);
+                      }}
+                      variant="outline"
+                      size="sm"
+                      className="justify-start"
+                    >
+                      <ToggleGroupItem value="existing" className="h-7 px-2 text-[11px]">
+                        Already owed
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="balance" className="h-7 px-2 text-[11px]">
+                        From balance
+                      </ToggleGroupItem>
+                    </ToggleGroup>
                   </div>
 
                   <div className="grid grid-cols-3 gap-1 text-center pl-6">
@@ -1967,7 +2077,7 @@ const SalaryCalculator = () => {
               </div>
               <div className="text-center">
                 <div className="text-[10px] text-emerald-300 uppercase tracking-wide">Received</div>
-                <div className="text-sm font-medium text-emerald-200">{receivedTotal.toLocaleString()}</div>
+                <div className="text-sm font-medium text-emerald-200">{receivedLifetime.toLocaleString()}</div>
               </div>
               <div className="text-center">
                 <div className="text-[10px] text-amber-300 uppercase tracking-wide">Pending</div>
