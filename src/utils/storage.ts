@@ -8,6 +8,8 @@ const STORAGE_KEYS = {
 
 const VALID_PAIRS = new Set<string>(Object.keys(PAIR_CONFIGS));
 
+const canUseStorage = () => typeof window !== "undefined" && typeof localStorage !== "undefined";
+
 const signedPips = (trade: TradeEntry): number => {
   if (trade.direction === "BUY") {
     return trade.exit > trade.entry ? trade.pips : trade.exit < trade.entry ? -trade.pips : 0;
@@ -16,12 +18,14 @@ const signedPips = (trade: TradeEntry): number => {
 };
 
 export const saveTradeToStorage = (trade: TradeEntry): void => {
+  if (!canUseStorage()) return;
   const trades = getTradesFromStorage();
   trades.push(trade);
   localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
 };
 
 export const getTradesFromStorage = (): TradeEntry[] => {
+  if (!canUseStorage()) return [];
   try {
     const stored = localStorage.getItem(STORAGE_KEYS.TRADES);
     if (!stored) return [];
@@ -34,15 +38,17 @@ export const getTradesFromStorage = (): TradeEntry[] => {
 };
 
 export const clearTradesFromStorage = (): void => {
+  if (!canUseStorage()) return;
   localStorage.removeItem(STORAGE_KEYS.TRADES);
 };
 
 export const saveSelectedPair = (pair: TradingPair): void => {
-  if (!VALID_PAIRS.has(pair)) return;
+  if (!canUseStorage() || !VALID_PAIRS.has(pair)) return;
   localStorage.setItem(STORAGE_KEYS.SELECTED_PAIR, pair);
 };
 
 export const getSelectedPair = (): TradingPair | null => {
+  if (!canUseStorage()) return null;
   const pair = localStorage.getItem(STORAGE_KEYS.SELECTED_PAIR);
   if (!pair || !VALID_PAIRS.has(pair)) {
     if (pair) localStorage.removeItem(STORAGE_KEYS.SELECTED_PAIR);
@@ -52,6 +58,7 @@ export const getSelectedPair = (): TradingPair | null => {
 };
 
 export const clearSelectedPair = (): void => {
+  if (!canUseStorage()) return;
   localStorage.removeItem(STORAGE_KEYS.SELECTED_PAIR);
 };
 

@@ -68,7 +68,7 @@ const Index = () => {
   const [activeTab, setActiveTab] = useState(() => {
     const fromUrl = searchParams.get("tab");
     if (fromUrl && fromUrl !== "studio") return fromUrl;
-    return getSelectedPair() ? "calculator" : "canada";
+    return "canada";
   });
   const [trades, setTrades] = useState<TradeEntry[]>([]);
   const [unreadNotif, setUnreadNotif] = useState(0);
@@ -80,6 +80,10 @@ const Index = () => {
     if (savedPair) {
       setSelectedPair(savedPair);
       setTrades(getTradesFromStorage());
+      const fromUrl = searchParams.get("tab");
+      if (!fromUrl || fromUrl === "studio") {
+        setActiveTab("calculator");
+      }
     }
     // Lazy recurring engine + notification refresh on app open
     runRecurringEngine();
@@ -1649,12 +1653,12 @@ const SalaryCalculator = () => {
                     <div className={`font-medium text-sm break-words ${e.paid && isPlus ? "line-through text-muted-foreground" : ""}`}>
                       {e.name}
                     </div>
-                    {stillToPay > 0 && (
+                    {hasSubs && e.subExpenses.length > 0 && stillToPay > 0 && (
                       <div className="text-xs font-medium text-amber-600 dark:text-amber-300 mt-0.5">
                         Still to pay {stillToPay.toLocaleString()}
                       </div>
                     )}
-                    {stillToPay === 0 && (hasSubs ? e.subExpenses.length > 0 : e.amount > 0) && !e.hidden && (
+                    {hasSubs && e.subExpenses.length > 0 && stillToPay === 0 && !e.hidden && (
                       <div className="text-xs font-medium text-emerald-500 mt-0.5">
                         Paid
                       </div>
@@ -2122,12 +2126,12 @@ const SubExpenseRow = ({
             <span className={`text-sm break-words block ${node.paid && isPlus ? "line-through text-muted-foreground" : ""}`}>
               {node.name}
             </span>
-            {stillToPay > 0 && (
+            {hasChildren && stillToPay > 0 && (
               <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
                 Still to pay {stillToPay.toLocaleString()}
               </span>
             )}
-            {stillToPay === 0 && isPlus && node.paid && (
+            {hasChildren && stillToPay === 0 && !node.hidden && (
               <span className="text-[11px] font-medium text-emerald-500">Paid</span>
             )}
           </div>
