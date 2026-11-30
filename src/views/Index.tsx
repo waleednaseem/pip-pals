@@ -508,6 +508,7 @@ const SalaryCalculator = () => {
   const [moneySource, setMoneySource] = useState<MoneySource>("bank");
   const [monthKey, setMonthKey] = useState<string>(toMonthKey());
   const [showMonthEnd, setShowMonthEnd] = useState(false);
+  const [showFinancial, setShowFinancial] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [adding, setAdding] = useState<boolean>(false);
   const [newName, setNewName] = useState<string>("");
@@ -1840,24 +1841,23 @@ const SalaryCalculator = () => {
           })}
         </div>
 
-        {/* Financial decision — ongoing, not tied to a single month */}
-        <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold flex items-center gap-2">
+        <Dialog open={showFinancial} onOpenChange={setShowFinancial}>
+          <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
                 <Wallet className="h-4 w-4 text-emerald-500" />
                 Financial decision
-              </h3>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
+              </DialogTitle>
+              <DialogDescription>
                 Ongoing across months. Already before this balance does not move it. From this balance now does.
-              </p>
-            </div>
-            <span className="text-xs text-muted-foreground shrink-0 text-right">
-              {pendingToReceive.toLocaleString()} to receive
-              <br />
-              {pendingToPay.toLocaleString()} to pay
-            </span>
-          </div>
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="text-xs text-muted-foreground text-right">
+                {pendingToReceive.toLocaleString()} to receive
+                {" · "}
+                {pendingToPay.toLocaleString()} to pay
+              </div>
 
           {addingReceivable ? (
             <div className="space-y-2">
@@ -2126,9 +2126,20 @@ const SalaryCalculator = () => {
               </div>
             </div>
           )}
-        </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </CardContent>
     </Card>
+
+    <Button
+      onClick={() => setShowFinancial(true)}
+      className="fixed bottom-24 right-6 h-14 w-14 rounded-full shadow-lg border border-border bg-background text-foreground hover:bg-muted p-0 z-50"
+      aria-label="Financial decision"
+      title="Financial decision"
+    >
+      <Wallet className="h-6 w-6 text-white" />
+    </Button>
 
     {moneySource === "bank" && (
       <Button
