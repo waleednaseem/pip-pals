@@ -375,13 +375,16 @@ interface ReceivablePayment {
 }
 
 type ReceivableOrigin = "existing" | "balance";
+type ReceivableDirection = "in" | "out";
 
 interface Receivable {
   id: string;
   name: string;
   amount: number;
   received: boolean;
-  /** existing = already owed before this balance. balance = give now from available amount. */
+  /** in = they owe me. out = I owe them. Missing means in. */
+  direction?: ReceivableDirection;
+  /** existing = already ongoing. balance = move cash with this balance now. */
   origin?: ReceivableOrigin;
   payments?: ReceivablePayment[];
 }
@@ -395,13 +398,25 @@ const receivablePaid = (r: Receivable): number => {
 const receivablePending = (r: Receivable): number =>
   Math.max(0, r.amount - receivablePaid(r));
 
+const theyOweMe = (r: Receivable) => r.direction !== "out";
+
+const decisionLabel = (r: Receivable) => {
+  const existing = r.origin === "existing";
+  if (theyOweMe(r)) return existing ? "They already owe me" : "Given from balance";
+  return existing ? "I already owe them" : "Received into balance";
+};
+
 /** Cash effect on the current balance.
- *  balance: outstanding amount is still out, so it reduces Left.
- *  existing: old udhar was never in this balance; only money paid back is added.
+ *  They owe me + existing: only money they pay back is added.
+ *  They owe me + balance: outstanding is still out, so it reduces Left.
+ *  I owe them + existing: only money I pay back is taken out.
+ *  I owe them + balance: outstanding is still in hand, so it increases Left.
  */
 const receivableBankEffect = (r: Receivable): number => {
-  if (r.origin === "existing") return receivablePaid(r);
-  return -receivablePending(r);
+  const paid = receivablePaid(r);
+  const pending = receivablePending(r);
+  if (theyOweMe(r)) return r.origin === "existing" ? paid : -pending;
+  return r.origin === "existing" ? -paid : pending;
 };
 
 /** Only payments tagged for this month add to the month balance. */
@@ -509,6 +524,7 @@ const SalaryCalculator = () => {
   const [newReceivableName, setNewReceivableName] = useState<string>("");
   const [newReceivableAmount, setNewReceivableAmount] = useState<string>("");
   const [newReceivableOrigin, setNewReceivableOrigin] = useState<ReceivableOrigin | "">("");
+  const [newReceivableDirection, setNewReceivableDirection] = useState<ReceivableDirection | "">("");
   const [openReceivableId, setOpenReceivableId] = useState<string | null>(null);
   const [payingReceivableId, setPayingReceivableId] = useState<string | null>(null);
   const [newPaymentAmount, setNewPaymentAmount] = useState<string>("");
@@ -638,8 +654,8 @@ const SalaryCalculator = () => {
       toast({
         title: "New month started",
         description: saved
-          ? `${formatMonthKey(monthKey)} saved. Same expenses kept for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`
-          : `Same expenses kept for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`,
+          ? `${formatMonthKey(monthKey)} saved. Same expenses kept for ${formatMonthKey(nextKey)}. Financial decisions stay ongoing.`
+          : `Same expenses kept for ${formatMonthKey(nextKey)}. Financial decisions stay ongoing.`,
       });
       return;
     }
@@ -650,8 +666,8 @@ const SalaryCalculator = () => {
     toast({
       title: "New month started",
       description: saved
-        ? `${formatMonthKey(monthKey)} saved. Define new expenses for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`
-        : `Define new expenses for ${formatMonthKey(nextKey)}. Money to Receive stays ongoing.`,
+        ? `${formatMonthKey(monthKey)} saved. Define new expenses for ${formatMonthKey(nextKey)}. Financial decisions stay ongoing.`
+        : `Define new expenses for ${formatMonthKey(nextKey)}. Financial decisions stay ongoing.`,
     });
   };
 
@@ -686,7 +702,7 @@ const SalaryCalculator = () => {
     setShowHistory(false);
     toast({
       title: "Loaded",
-      description: `Expense report from ${entry.date}. Money to Receive unchanged.`,
+      description: `Expense report from ${entry.date}. Financial decisions unchanged.`,
     });
   };
 
@@ -705,11 +721,19 @@ const SalaryCalculator = () => {
   const totalReceivable = receivables.reduce((sum, r) => sum + r.amount, 0);
   const receivedLifetime = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
   const pendingReceivable = Math.max(0, totalReceivable - receivedLifetime);
-  // Only money received in the active month adds to this month's balance
-  const receivedTotal = receivables.reduce(
-    (sum, r) => sum + receivableReceivedInMonth(r, monthKey),
+  const pendingToReceive = receivables.reduce(
+    (sum, r) => sum + (theyOweMe(r) ? receivablePending(r) : 0),
     0,
   );
+  const pendingToPay = receivables.reduce(
+    (sum, r) => sum + (theyOweMe(r) ? 0 : receivablePending(r)),
+    0,
+  );
+  // Money in this month: they pay me (+), I pay them back (-).
+  const receivedTotal = receivables.reduce((sum, r) => {
+    const amount = receivableReceivedInMonth(r, monthKey);
+    return sum + (theyOweMe(r) ? amount : -amount);
+  }, 0);
   const pct = (amount: number, hidden?: boolean) => (salary > 0 && !hidden ? (amount / salary) * 100 : 0);
   const sourceLabel = moneySource === "bank" ? "Bank" : "Pocket";
 
@@ -770,10 +794,18 @@ const SalaryCalculator = () => {
   const addReceivable = () => {
     const amountNum = parseFloat(newReceivableAmount);
     if (!newReceivableName.trim() || isNaN(amountNum) || amountNum <= 0) return;
+    if (newReceivableDirection !== "in" && newReceivableDirection !== "out") {
+      toast({
+        title: "Choose who owes",
+        description: "Do they owe you, or do you owe them?",
+        variant: "destructive",
+      });
+      return;
+    }
     if (newReceivableOrigin !== "existing" && newReceivableOrigin !== "balance") {
       toast({
         title: "Choose a type",
-        description: "Was this already owed, or give it now from the available amount?",
+        description: "Is this already ongoing, or does it move with this balance now?",
         variant: "destructive",
       });
       return;
@@ -786,6 +818,7 @@ const SalaryCalculator = () => {
         name: newReceivableName.trim(),
         amount: amountNum,
         received: false,
+        direction: newReceivableDirection,
         origin: newReceivableOrigin,
         payments: [],
       },
@@ -793,6 +826,7 @@ const SalaryCalculator = () => {
     setNewReceivableName("");
     setNewReceivableAmount("");
     setNewReceivableOrigin("");
+    setNewReceivableDirection("");
     setAddingReceivable(false);
     setOpenReceivableId(id);
     setPayingReceivableId(id);
@@ -837,9 +871,12 @@ const SalaryCalculator = () => {
     );
     setNewPaymentAmount("");
     setPayingReceivableId(null);
+    const payingBack = target.direction === "out";
     toast({
       title: "Payment recorded",
-      description: `${amountNum.toLocaleString()} added to this month's ${sourceLabel.toLowerCase()} balance`,
+      description: payingBack
+        ? `${amountNum.toLocaleString()} taken from this month's ${sourceLabel.toLowerCase()} balance`
+        : `${amountNum.toLocaleString()} added to this month's ${sourceLabel.toLowerCase()} balance`,
     });
   };
 
@@ -873,9 +910,13 @@ const SalaryCalculator = () => {
       })
     );
     setPayingReceivableId(null);
+    const target = receivables.find((r) => r.id === id);
+    const payingBack = target?.direction === "out";
     toast({
-      title: "Fully received",
-      description: `Remaining amount added to this month's ${sourceLabel.toLowerCase()} balance`,
+      title: payingBack ? "Fully paid" : "Fully received",
+      description: payingBack
+        ? `Remaining amount taken from this month's ${sourceLabel.toLowerCase()} balance`
+        : `Remaining amount added to this month's ${sourceLabel.toLowerCase()} balance`,
     });
   };
 
@@ -1286,7 +1327,7 @@ const SalaryCalculator = () => {
       doc.setTextColor(...darkColor);
       doc.setFontSize(14);
       doc.setFont("helvetica", "bold");
-      doc.text("Money to Receive", 20, y);
+      doc.text("Financial decision", 20, y);
       y += 10;
 
       doc.setFillColor(...primaryColor);
@@ -1310,7 +1351,12 @@ const SalaryCalculator = () => {
         doc.text(r.name, 25, y);
         doc.setTextColor(...(fullyReceived ? successColor : warningColor));
         doc.setFont("helvetica", "bold");
-        doc.text(fullyReceived ? "RECEIVED" : "PENDING", pageWidth - 75, y, { align: "right" });
+        doc.text(
+          fullyReceived ? (theyOweMe(r) ? "RECEIVED" : "PAID") : (theyOweMe(r) ? "TO RECEIVE" : "TO PAY"),
+          pageWidth - 75,
+          y,
+          { align: "right" },
+        );
         doc.setTextColor(...(fullyReceived ? successColor : darkColor));
         doc.setFont("helvetica", "normal");
         doc.text(`$${r.amount.toLocaleString()}`, pageWidth - 25, y, { align: "right" });
@@ -1602,10 +1648,10 @@ const SalaryCalculator = () => {
                 </span>
               </div>
             )}
-            {receivedTotal > 0 && (
-              <div className="flex items-center justify-between text-xs text-emerald-400">
-                <span>Received this month</span>
-                <span>+{receivedTotal.toLocaleString()}</span>
+            {receivedTotal !== 0 && (
+              <div className={`flex items-center justify-between text-xs ${receivedTotal > 0 ? "text-emerald-400" : "text-amber-400"}`}>
+                <span>{receivedTotal > 0 ? "Received this month" : "Paid back this month"}</span>
+                <span>{receivedTotal > 0 ? "+" : ""}{receivedTotal.toLocaleString()}</span>
               </div>
             )}
             {available < 0 && (
@@ -1619,16 +1665,12 @@ const SalaryCalculator = () => {
             {receivables.length > 0 && (
               <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-emerald-500">To Receive</span>
-                  <span className="font-semibold text-emerald-500">{pendingReceivable.toLocaleString()}</span>
+                  <span className="text-sm font-medium text-emerald-500">To receive</span>
+                  <span className="font-semibold text-emerald-500">{pendingToReceive.toLocaleString()}</span>
                 </div>
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>Total</span>
-                  <span>{totalReceivable.toLocaleString()}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-emerald-300">
-                  <span>Received (all)</span>
-                  <span>{receivedLifetime.toLocaleString()}</span>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-amber-500">To pay</span>
+                  <span className="font-semibold text-amber-500">{pendingToPay.toLocaleString()}</span>
                 </div>
               </div>
             )}
@@ -1798,20 +1840,22 @@ const SalaryCalculator = () => {
           })}
         </div>
 
-        {/* Money to Receive — ongoing, not tied to a single month */}
+        {/* Financial decision — ongoing, not tied to a single month */}
         <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <h3 className="text-sm font-semibold flex items-center gap-2">
                 <Wallet className="h-4 w-4 text-emerald-500" />
-                Money to Receive
+                Financial decision
               </h3>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Ongoing across months. Already owed does not cut this balance. Give now does.
+                Ongoing across months. Already ongoing does not move this balance. A new give or receive does.
               </p>
             </div>
-            <span className="text-xs text-muted-foreground shrink-0">
-              {pendingReceivable.toLocaleString()} pending
+            <span className="text-xs text-muted-foreground shrink-0 text-right">
+              {pendingToReceive.toLocaleString()} to receive
+              <br />
+              {pendingToPay.toLocaleString()} to pay
             </span>
           </div>
 
@@ -1832,8 +1876,28 @@ const SalaryCalculator = () => {
                 />
               </div>
               <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">Who owes the money?</p>
+                <ToggleGroup
+                  type="single"
+                  value={newReceivableDirection}
+                  onValueChange={(v) => {
+                    if (v === "in" || v === "out") setNewReceivableDirection(v);
+                  }}
+                  variant="outline"
+                  size="sm"
+                  className="justify-start flex-wrap"
+                >
+                  <ToggleGroupItem value="in" className="px-3 text-xs">
+                    They owe me
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="out" className="px-3 text-xs">
+                    I owe them
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+              <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">
-                  Was this already owed, or give it now from the available amount?
+                  Is this already ongoing, or does it move with this balance now?
                 </p>
                 <ToggleGroup
                   type="single"
@@ -1846,10 +1910,10 @@ const SalaryCalculator = () => {
                   className="justify-start flex-wrap"
                 >
                   <ToggleGroupItem value="existing" className="px-3 text-xs">
-                    Already owed
+                    Already ongoing
                   </ToggleGroupItem>
                   <ToggleGroupItem value="balance" className="px-3 text-xs">
-                    Give now from balance
+                    {newReceivableDirection === "out" ? "Received now into balance" : "Give now from balance"}
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
@@ -1860,6 +1924,7 @@ const SalaryCalculator = () => {
                   onClick={() => {
                     setAddingReceivable(false);
                     setNewReceivableOrigin("");
+                    setNewReceivableDirection("");
                   }}
                 >
                   Cancel
@@ -1879,7 +1944,7 @@ const SalaryCalculator = () => {
 
           {receivables.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-2">
-              No receivables yet. Add people who owe you money.
+              No decisions yet. Add someone who owes you, or someone you owe.
             </p>
           ) : (
             <div className="space-y-2">
@@ -1936,7 +2001,7 @@ const SalaryCalculator = () => {
                   </div>
 
                   <div className="pl-6 text-[11px] text-muted-foreground">
-                    {r.origin === "existing" ? "Already owed" : "From balance"}
+                    {decisionLabel(r)}
                   </div>
 
                   <div className="grid grid-cols-3 gap-1 text-center pl-6">
@@ -1945,7 +2010,7 @@ const SalaryCalculator = () => {
                       <div className="text-xs font-medium">{r.amount.toLocaleString()}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-emerald-300 uppercase tracking-wide">Received</div>
+                      <div className="text-[10px] text-emerald-300 uppercase tracking-wide">{theyOweMe(r) ? "Received" : "Paid"}</div>
                       <div className="text-xs font-medium text-emerald-200">{paid.toLocaleString()}</div>
                     </div>
                     <div>
@@ -2037,7 +2102,7 @@ const SalaryCalculator = () => {
                             className="h-7 text-xs text-emerald-400"
                             onClick={() => receiveRemaining(r.id)}
                           >
-                            Receive remaining
+                            {theyOweMe(r) ? "Receive remaining" : "Pay remaining"}
                           </Button>
                         </div>
                       )
@@ -2050,18 +2115,14 @@ const SalaryCalculator = () => {
           )}
 
           {receivables.length > 0 && (
-            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border/50">
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
               <div className="text-center">
-                <div className="text-[10px] text-muted-foreground uppercase tracking-wide">Total</div>
-                <div className="text-sm font-medium">{totalReceivable.toLocaleString()}</div>
+                <div className="text-[10px] text-emerald-300 uppercase tracking-wide">To receive</div>
+                <div className="text-sm font-medium text-emerald-200">{pendingToReceive.toLocaleString()}</div>
               </div>
               <div className="text-center">
-                <div className="text-[10px] text-emerald-300 uppercase tracking-wide">Received</div>
-                <div className="text-sm font-medium text-emerald-200">{receivedLifetime.toLocaleString()}</div>
-              </div>
-              <div className="text-center">
-                <div className="text-[10px] text-amber-300 uppercase tracking-wide">Pending</div>
-                <div className="text-sm font-medium text-amber-200">{pendingReceivable.toLocaleString()}</div>
+                <div className="text-[10px] text-amber-300 uppercase tracking-wide">To pay</div>
+                <div className="text-sm font-medium text-amber-200">{pendingToPay.toLocaleString()}</div>
               </div>
             </div>
           )}
