@@ -402,8 +402,8 @@ const theyOweMe = (r: Receivable) => r.direction !== "out";
 
 const decisionLabel = (r: Receivable) => {
   const existing = r.origin === "existing";
-  if (theyOweMe(r)) return existing ? "They already owe me" : "Given from balance";
-  return existing ? "I already owe them" : "Received into balance";
+  if (theyOweMe(r)) return existing ? "They already took from me" : "They took from me now";
+  return existing ? "I already took from them" : "I took from them now";
 };
 
 /** Cash effect on the current balance.
@@ -797,7 +797,7 @@ const SalaryCalculator = () => {
     if (newReceivableDirection !== "in" && newReceivableDirection !== "out") {
       toast({
         title: "Choose who owes",
-        description: "Do they owe you, or do you owe them?",
+        description: "Did they take from you, or did you take from them?",
         variant: "destructive",
       });
       return;
@@ -805,7 +805,7 @@ const SalaryCalculator = () => {
     if (newReceivableOrigin !== "existing" && newReceivableOrigin !== "balance") {
       toast({
         title: "Choose a type",
-        description: "Is this already ongoing, or does it move with this balance now?",
+        description: "Was this already before this balance, or from this balance now?",
         variant: "destructive",
       });
       return;
@@ -1849,7 +1849,7 @@ const SalaryCalculator = () => {
                 Financial decision
               </h3>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Ongoing across months. Already ongoing does not move this balance. A new give or receive does.
+                Ongoing across months. Already before this balance does not move it. From this balance now does.
               </p>
             </div>
             <span className="text-xs text-muted-foreground shrink-0 text-right">
@@ -1876,7 +1876,7 @@ const SalaryCalculator = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <p className="text-xs text-muted-foreground">Who owes the money?</p>
+                <p className="text-xs text-muted-foreground">Who took the money?</p>
                 <ToggleGroup
                   type="single"
                   value={newReceivableDirection}
@@ -1888,16 +1888,16 @@ const SalaryCalculator = () => {
                   className="justify-start flex-wrap"
                 >
                   <ToggleGroupItem value="in" className="px-3 text-xs">
-                    They owe me
+                    They took from me
                   </ToggleGroupItem>
                   <ToggleGroupItem value="out" className="px-3 text-xs">
-                    I owe them
+                    I took from them
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
               <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">
-                  Is this already ongoing, or does it move with this balance now?
+                  Was this already before this balance, or from this balance now?
                 </p>
                 <ToggleGroup
                   type="single"
@@ -1910,10 +1910,10 @@ const SalaryCalculator = () => {
                   className="justify-start flex-wrap"
                 >
                   <ToggleGroupItem value="existing" className="px-3 text-xs">
-                    Already ongoing
+                    Already, before this balance
                   </ToggleGroupItem>
                   <ToggleGroupItem value="balance" className="px-3 text-xs">
-                    {newReceivableDirection === "out" ? "Received now into balance" : "Give now from balance"}
+                    From this balance now
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
@@ -1944,7 +1944,7 @@ const SalaryCalculator = () => {
 
           {receivables.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-2">
-              No decisions yet. Add someone who owes you, or someone you owe.
+              No decisions yet. Add someone who took from you, or someone you took from.
             </p>
           ) : (
             <div className="space-y-2">
