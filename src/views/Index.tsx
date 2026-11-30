@@ -798,10 +798,6 @@ const SalaryCalculator = () => {
     setPayingReceivableId(id);
   };
 
-  const setReceivableOrigin = (id: string, origin: ReceivableOrigin) => {
-    setReceivables((prev) => prev.map((r) => (r.id === id ? { ...r, origin } : r)));
-  };
-
   const removeReceivable = (id: string) => {
     setReceivables((prev) => prev.filter((r) => r.id !== id));
     if (openReceivableId === id) setOpenReceivableId(null);
@@ -1939,24 +1935,8 @@ const SalaryCalculator = () => {
                     </div>
                   </div>
 
-                  <div className="pl-6" onClick={(e) => e.stopPropagation()}>
-                    <ToggleGroup
-                      type="single"
-                      value={r.origin ?? "balance"}
-                      onValueChange={(v) => {
-                        if (v === "existing" || v === "balance") setReceivableOrigin(r.id, v);
-                      }}
-                      variant="outline"
-                      size="sm"
-                      className="justify-start"
-                    >
-                      <ToggleGroupItem value="existing" className="h-7 px-2 text-[11px]">
-                        Already owed
-                      </ToggleGroupItem>
-                      <ToggleGroupItem value="balance" className="h-7 px-2 text-[11px]">
-                        From balance
-                      </ToggleGroupItem>
-                    </ToggleGroup>
+                  <div className="pl-6 text-[11px] text-muted-foreground">
+                    {r.origin === "existing" ? "Already owed" : "From balance"}
                   </div>
 
                   <div className="grid grid-cols-3 gap-1 text-center pl-6">
