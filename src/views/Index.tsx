@@ -1848,10 +1848,37 @@ const SalaryCalculator = () => {
                 <Wallet className="h-4 w-4 text-emerald-500" />
                 Financial decision
               </DialogTitle>
-              <DialogDescription>
-                Ongoing across months. Already before this balance does not move it. From this balance now does.
-              </DialogDescription>
             </DialogHeader>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewReceivableDirection("out");
+                  setNewReceivableName("");
+                  setNewReceivableAmount("");
+                  setNewReceivableOrigin("");
+                  setAddingReceivable(true);
+                }}
+                className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-left transition-colors hover:bg-amber-500/10"
+              >
+                <div className="text-base font-semibold text-amber-200">Add · I Borrowed</div>
+                <div className="mt-1 text-xs text-muted-foreground">I took money from someone</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewReceivableDirection("in");
+                  setNewReceivableName("");
+                  setNewReceivableAmount("");
+                  setNewReceivableOrigin("");
+                  setAddingReceivable(true);
+                }}
+                className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-left transition-colors hover:bg-emerald-500/10"
+              >
+                <div className="text-base font-semibold text-emerald-200">Add · To Collect</div>
+                <div className="mt-1 text-xs text-muted-foreground">They took money from me</div>
+              </button>
+            </div>
             <div className="space-y-3">
               <div className="text-xs text-muted-foreground text-right">
                 {pendingToReceive.toLocaleString()} to receive
@@ -1860,7 +1887,10 @@ const SalaryCalculator = () => {
               </div>
 
           {addingReceivable ? (
-            <div className="space-y-2">
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm font-medium">
+                {newReceivableDirection === "out" ? "New record: I Borrowed" : "New record: To Collect"}
+              </p>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <Input
                   value={newReceivableName}
@@ -1874,26 +1904,6 @@ const SalaryCalculator = () => {
                   placeholder="Amount"
                   className="sm:w-32"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-xs text-muted-foreground">Who took the money?</p>
-                <ToggleGroup
-                  type="single"
-                  value={newReceivableDirection}
-                  onValueChange={(v) => {
-                    if (v === "in" || v === "out") setNewReceivableDirection(v);
-                  }}
-                  variant="outline"
-                  size="sm"
-                  className="justify-start flex-wrap"
-                >
-                  <ToggleGroupItem value="in" className="px-3 text-xs">
-                    They took from me
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="out" className="px-3 text-xs">
-                    I took from them
-                  </ToggleGroupItem>
-                </ToggleGroup>
               </div>
               <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">
@@ -1931,16 +1941,7 @@ const SalaryCalculator = () => {
                 </Button>
               </div>
             </div>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setAddingReceivable(true)}
-            >
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              Add person
-            </Button>
-          )}
+          ) : null}
 
           {receivables.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-2">
