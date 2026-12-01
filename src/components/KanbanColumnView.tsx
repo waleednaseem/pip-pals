@@ -26,6 +26,8 @@ interface KanbanColumnViewProps {
   onRenameColumn: (columnId: string, name: string) => void;
   onDeleteColumn: (columnId: string) => void;
   onToggleDone: (columnId: string) => void;
+  /** Hide the column menu for people who may not change the board layout. */
+  readOnlyColumns?: boolean;
 }
 
 export const KanbanColumnView = ({
@@ -39,6 +41,7 @@ export const KanbanColumnView = ({
   onRenameColumn,
   onDeleteColumn,
   onToggleDone,
+  readOnlyColumns = false,
 }: KanbanColumnViewProps) => {
   const { setNodeRef, isOver } = useDroppable({ id: column.id, data: { type: "column", columnId: column.id } });
   const [adding, setAdding] = useState(false);
@@ -71,7 +74,7 @@ export const KanbanColumnView = ({
             {column.wipLimit ? `/${column.wipLimit}` : ""}
           </span>
         </div>
-        <DropdownMenu>
+        {!readOnlyColumns && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0">
               <MoreVertical className="h-3.5 w-3.5" />
@@ -100,7 +103,7 @@ export const KanbanColumnView = ({
               Delete column
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
       </div>
 
       <div

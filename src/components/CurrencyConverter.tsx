@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { refreshDailyRates } from "@/utils/exchangeRates";
 
 type Currency = "CAD" | "USD" | "AED" | "PKR" | "INR";
 
@@ -46,19 +47,16 @@ export default function CurrencyConverter() {
   const [loading, setLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  const fetchExchangeRates = async () => {
+  const fetchExchangeRates = async (force = false) => {
     setLoading(true);
     try {
-      const response = await fetch(`https://api.exchangerate-api.com/v4/latest/USD`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      
-      if (data.rates) {
-        setExchangeRates(data.rates);
-        setLastUpdated(new Date());
+      const pack = await refreshDailyRates(force);
+      setExchangeRates(pack.rates);
+      setLastUpdated(pack.date ? new Date(`${pack.date}T00:00:00`) : new Date());
+      if (force) {
         toast({
           title: "Exchange rates updated",
-          description: "Latest rates fetched successfully",
+          description: `Rates for ${pack.date || "today"} are ready`,
         });
       }
     } catch (error) {
@@ -115,7 +113,7 @@ export default function CurrencyConverter() {
             </div>
             <div className="flex items-center gap-2">
               {lastUpdated && <span className="text-[10px] text-[hsl(215_20%_40%)]">{lastUpdated.toLocaleTimeString()}</span>}
-              <Button variant="outline" size="sm" onClick={fetchExchangeRates} disabled={loading} className="h-8 text-xs gap-1.5">
+              <Button variant="outline" size="sm" onClick={() => fetchExchangeRates(true)} disabled={loading} className="h-8 text-xs gap-1.5">
                 <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
                 Refresh
               </Button>

@@ -18,7 +18,8 @@ import {
 import { LayoutDashboard, Globe, Heart, Baby, AlertTriangle } from "lucide-react";
 import { LifelineData } from "@/types/lifeline";
 import { buildHQDashboard } from "@/utils/hqDashboard";
-import { getFamilyData } from "@/utils/family";
+import { getFamilyData, goodLifeTarget, incomeUsePlan } from "@/utils/family";
+import { readDailyRates } from "@/utils/exchangeRates";
 
 const COLORS = ["#06b6d4", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6"];
 
@@ -60,6 +61,15 @@ export default function LifelineHQ({ lifeline, refreshKey = 0 }: Props) {
     budget: Math.round(c.budget),
   }));
 
+  const life = goodLifeTarget(hq.currency, lifeline.settings.country || "canada");
+  const earnedActual = lifeline.transactions
+    .filter((t) => t.type === "earning" && t.date.slice(0, 7) === new Date().toISOString().slice(0, 7))
+    .reduce((sum, t) => sum + t.amount, 0);
+  const incomeAmount = earnedActual > 0 ? earnedActual : lifeline.settings.monthlyIncome || 0;
+  const incomeLabel = earnedActual > 0 ? "Earned this month" : "Planned income";
+  const plan = incomeUsePlan(hq.currency, lifeline.settings.country || "canada", incomeAmount);
+  const rateDate = readDailyRates().date;
+
   const focusCountries = hq.countries.filter(
     (c) =>
       ["canada", "uae", "pakistan"].includes(c.country) ||
@@ -83,6 +93,46 @@ export default function LifelineHQ({ lifeline, refreshKey = 0 }: Props) {
           Total burn: {fmt(hq.totalBurn, hq.currency)}
         </Badge>
       </div>
+
+      <Card className="border-primary/40">
+        <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Monthly costs</p>
+            <p className="text-xl font-bold">{fmt(life.monthlyCosts, hq.currency)}</p>
+            <p className="text-xs text-muted-foreground">Bills, support, medicine, games, family abroad</p>
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Take-home you need</p>
+            <p className="text-xl font-bold">{fmt(life.monthlyTakeHome, hq.currency)}</p>
+            <p className="text-xs text-muted-foreground">Costs plus 20% left to save</p>
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-emerald-400">Earn for a good life</p>
+            <p className="text-xl font-bold text-emerald-400">{fmt(life.monthlyGross, hq.currency)}<span className="text-sm font-medium"> / month</span></p>
+            <p className="text-xs text-muted-foreground">{fmt(life.yearlyGross, hq.currency)} / year before tax{life.oneTime > 0 ? ` · kits this month ${fmt(life.oneTime, hq.currency)}` : ""}</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{incomeLabel}</p>
+            <p className="text-xl font-bold">{fmt(plan.gross, hq.currency)}</p>
+            <p className="text-xs text-muted-foreground">After tax {fmt(plan.takeHome, hq.currency)} · rates {rateDate || "standard"}</p>
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-amber-400">Use</p>
+            <p className="text-xl font-bold text-amber-400">{fmt(plan.use, hq.currency)}</p>
+            <p className="text-xs text-muted-foreground">Covers this month's household costs</p>
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-emerald-400">Safe</p>
+            <p className="text-xl font-bold text-emerald-400">{fmt(plan.safe, hq.currency)}</p>
+            <p className="text-xs text-muted-foreground">{plan.short > 0 ? `Short by ${fmt(plan.short, hq.currency)}` : "Left after the bills"}</p>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {focusCountries.map((c) => {

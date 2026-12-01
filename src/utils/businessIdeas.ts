@@ -1,3 +1,4 @@
+import { filterBusinessIdeas } from "@/lib/ideaFilter";
 import {
   AiEnrichmentEntry,
   BusinessIdea,
@@ -420,7 +421,9 @@ const mergeEntry = (idea: BusinessIdea, entry: AiEnrichmentEntry): BusinessIdea 
 /** Applies any already-cached AI tags onto freshly fetched raw items (no API calls). */
 export const applyAiCache = (items: BusinessIdea[]): BusinessIdea[] => {
   const cache = getAiCache();
-  return items.map((idea) => (cache[idea.id] ? mergeEntry(idea, cache[idea.id]) : idea));
+  const merged = items.map((idea) => (cache[idea.id] ? mergeEntry(idea, cache[idea.id]) : idea));
+  // AI-tagged ideas are trusted; everything else must pass the on-topic check.
+  return filterBusinessIdeas(merged);
 };
 
 interface OpenAiBatchResult {

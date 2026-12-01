@@ -40,6 +40,10 @@ function createMongo() {
     await db.collection("users").createIndex({ email: 1 }, { unique: true });
     await db.collection("users").createIndex({ username: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ token: 1 }, { unique: true });
+    await db.collection("email_verifications").createIndex({ token: 1 }, { unique: true });
+    await db.collection("email_verifications").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await db.collection("teams").createIndex({ "members.userId": 1 });
+    await db.collection("teams").createIndex({ "invites.email": 1 });
     await db.collection("uploads").createIndex({ userId: 1, createdAt: -1 });
     await db.collection("uploads").createIndex({ createdAt: -1 });
     await db.collection(COL.businessIdeas).createIndex({ dedupeKey: 1 }, { unique: true });

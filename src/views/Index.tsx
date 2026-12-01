@@ -32,13 +32,13 @@ import TradingSignals from "@/components/TradingSignals";
 import BusinessIdeas from "@/components/BusinessIdeas";
 import { getLifelineData } from "@/utils/lifeline";
 import { GroupExpenses } from "@/components/GroupExpenses";
-import { ExpenseDivider } from "@/components/ExpenseDivider";
-import { KanbanBoard } from "@/components/KanbanBoard";
+import { KanbanHub } from "@/components/KanbanHub";
 import { Notifications } from "@/components/Notifications";
 import { MentalHealthHub } from "@/components/mental-health/MentalHealthHub";
 import { AdvertisingTab } from "@/components/AdvertisingTab";
 import { AppShell } from "@/components/layout/AppShell";
 import { runRecurringEngine, getNotifications } from "@/utils/family";
+import { refreshDailyRates } from "@/utils/exchangeRates";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { canAccessOwnerTab } from "@/lib/access";
@@ -67,6 +67,7 @@ const Index = () => {
   const [selectedPair, setSelectedPair] = useState<TradingPair | null>(null);
   const [activeTab, setActiveTab] = useState(() => {
     const fromUrl = searchParams.get("tab");
+    if (fromUrl === "expense-divider") return "group-expenses";
     if (fromUrl && fromUrl !== "studio") return fromUrl;
     return "canada";
   });
@@ -87,6 +88,7 @@ const Index = () => {
     }
     // Lazy recurring engine + notification refresh on app open
     runRecurringEngine();
+    void refreshDailyRates();
     setUnreadNotif(getNotifications().filter(n => n.status === "unread").length);
     const onFocus = () => setUnreadNotif(getNotifications().filter(n => n.status === "unread").length);
     window.addEventListener("focus", onFocus);
@@ -276,12 +278,8 @@ const Index = () => {
             <motion.div key="grpExp" initial="hidden" animate="visible" variants={tabContent}><GroupExpenses /></motion.div>
           </TabsContent>
 
-          <TabsContent value="expense-divider" className="mt-5">
-            <motion.div key="expDiv" initial="hidden" animate="visible" variants={tabContent}><ExpenseDivider /></motion.div>
-          </TabsContent>
-
           <TabsContent value="kanban" className="mt-5">
-            <motion.div key="kanban" initial="hidden" animate="visible" variants={tabContent}><KanbanBoard /></motion.div>
+            <motion.div key="kanban" initial="hidden" animate="visible" variants={tabContent}><KanbanHub /></motion.div>
           </TabsContent>
 
           <TabsContent value="mental-health" className="mt-5">
@@ -1842,7 +1840,7 @@ const SalaryCalculator = () => {
         </div>
 
         <Dialog open={showFinancial} onOpenChange={setShowFinancial}>
-          <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-hidden !flex !flex-col">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Wallet className="h-4 w-4 text-emerald-500" />
@@ -1879,7 +1877,7 @@ const SalaryCalculator = () => {
                 <div className="mt-1 text-xs text-muted-foreground">They took money from me</div>
               </button>
             </div>
-            <div className="space-y-3">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
               <div className="text-xs text-muted-foreground text-right">
                 {pendingToReceive.toLocaleString()} to receive
                 {" · "}
@@ -1965,7 +1963,17 @@ const SalaryCalculator = () => {
                 >
                   <div
                     className="flex items-center justify-between cursor-pointer"
-                    onClick={() => setOpenReceivableId(isOpen ? null : r.id)}
+                    onClick={() => {
+                      if (isOpen) {
+                        setOpenReceivableId(null);
+                        if (payingReceivableId === r.id) {
+                          setPayingReceivableId(null);
+                          setNewPaymentAmount("");
+                        }
+                      } else {
+                        setOpenReceivableId(r.id);
+                      }
+                    }}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <ChevronDown
@@ -2001,6 +2009,8 @@ const SalaryCalculator = () => {
                     </div>
                   </div>
 
+                  {isOpen && (
+                  <>
                   <div className="pl-6 text-[11px] text-muted-foreground">
                     {decisionLabel(r)}
                   </div>
@@ -2109,14 +2119,16 @@ const SalaryCalculator = () => {
                       )
                     )}
                   </div>
+                  </>
+                  )}
                 </div>
                 );
               })}
             </div>
           )}
 
-          {receivables.length > 0 && (
-            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
+            </div>
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border/50 bg-background pt-3">
               <div className="text-center">
                 <div className="text-[10px] text-emerald-300 uppercase tracking-wide">To receive</div>
                 <div className="text-sm font-medium text-emerald-200">{pendingToReceive.toLocaleString()}</div>
@@ -2125,8 +2137,6 @@ const SalaryCalculator = () => {
                 <div className="text-[10px] text-amber-300 uppercase tracking-wide">To pay</div>
                 <div className="text-sm font-medium text-amber-200">{pendingToPay.toLocaleString()}</div>
               </div>
-            </div>
-          )}
             </div>
           </DialogContent>
         </Dialog>

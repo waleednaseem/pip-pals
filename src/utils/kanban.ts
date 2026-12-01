@@ -69,7 +69,8 @@ export const createBoard = (
   name: string,
   icon: string,
   color: string,
-  template: string
+  template: string,
+  kind: "project" | "product" = "project"
 ): KanbanBoard => {
   const boardId = uid();
   let columns: KanbanColumn[];
@@ -91,6 +92,8 @@ export const createBoard = (
     createdAt: new Date().toISOString(),
     columns,
     labels: [],
+    kind,
+    memberIds: [],
   };
 };
 
@@ -159,6 +162,8 @@ const normalizeBoard = (b: Partial<KanbanBoard>): KanbanBoard => {
     createdAt: typeof b.createdAt === "string" ? b.createdAt : new Date().toISOString(),
     columns,
     labels: Array.isArray(b.labels) ? b.labels.map(normalizeLabel) : [],
+    kind: b.kind === "product" ? "product" : "project",
+    memberIds: Array.isArray(b.memberIds) ? b.memberIds.filter((x) => typeof x === "string") : [],
   };
 };
 
@@ -168,15 +173,24 @@ const normalizeMember = (m: Partial<KanbanMember>, existing: KanbanMember[]): Ka
   color: typeof m.color === "string" && m.color ? m.color : nextMemberColor(existing),
   role: typeof m.role === "string" ? m.role : undefined,
   linkedUserId: typeof m.linkedUserId === "string" ? m.linkedUserId : undefined,
+  email: typeof m.email === "string" ? m.email : undefined,
   createdAt: typeof m.createdAt === "string" ? m.createdAt : new Date().toISOString(),
 });
 
 export const getKanbanData = (): KanbanData => {
   try {
+    if (typeof localStorage === "undefined") return { ...emptyData };
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...emptyData };
-    const parsed = JSON.parse(raw) as Partial<KanbanData>;
+    return normalizeKanbanData(JSON.parse(raw) as Partial<KanbanData>);
+  } catch {
+    return { ...emptyData };
+  }
+};
 
+/** Cleans any stored/remote kanban document into a safe shape. */
+export const normalizeKanbanData = (parsed: Partial<KanbanData>): KanbanData => {
+  try {
     const boards = Array.isArray(parsed.boards) ? parsed.boards.map(normalizeBoard) : [];
     const validBoardIds = new Set(boards.map((b) => b.id));
 
@@ -201,7 +215,11 @@ export const getKanbanData = (): KanbanData => {
         ? parsed.activeBoardId
         : boards[0]?.id || null;
 
-    return { boards, members, tasks, activeBoardId };
+    const deletedTaskIds = Array.isArray(parsed.deletedTaskIds)
+      ? parsed.deletedTaskIds.filter((x) => typeof x === "string")
+      : [];
+
+    return { boards, members, tasks, activeBoardId, deletedTaskIds };
   } catch {
     return { ...emptyData };
   }

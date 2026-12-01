@@ -11,7 +11,7 @@ import { BOARD_TEMPLATES, MEMBER_COLOR_PALETTE } from "@/utils/kanban";
 interface KanbanNewBoardDialogProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (name: string, icon: string, color: string, template: string) => void;
+  onCreate: (name: string, icon: string, color: string, template: string, kind: "project" | "product") => void;
 }
 
 const EMOJI_OPTIONS = ["📋", "🚀", "💼", "🏠", "🎯", "🛠️", "📊", "✨", "🧩", "📦"];
@@ -21,10 +21,12 @@ export const KanbanNewBoardDialog = ({ open, onClose, onCreate }: KanbanNewBoard
   const [icon, setIcon] = useState(EMOJI_OPTIONS[0]);
   const [color, setColor] = useState(MEMBER_COLOR_PALETTE[1]);
   const [template, setTemplate] = useState("simple");
+  const [kind, setKind] = useState<"project" | "product">("project");
 
   const submit = () => {
     if (!name.trim()) return;
-    onCreate(name, icon, color, template);
+    onCreate(name, icon, color, template, kind);
+    setKind("project");
     setName("");
     setIcon(EMOJI_OPTIONS[0]);
     setTemplate("simple");
@@ -47,6 +49,27 @@ export const KanbanNewBoardDialog = ({ open, onClose, onCreate }: KanbanNewBoard
               onKeyDown={(e) => e.key === "Enter" && submit()}
               className="mt-1"
             />
+          </div>
+
+          <div>
+            <Label className="text-xs">Is this a project or a product?</Label>
+            <div className="grid grid-cols-2 gap-2 mt-1">
+              {(["project", "product"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setKind(k)}
+                  className={`rounded-lg border p-2.5 text-sm text-left ${
+                    kind === k ? "border-primary bg-primary/5" : "border-border/50"
+                  }`}
+                >
+                  <div className="font-medium capitalize">{k}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {k === "project" ? "Delivery work with an end" : "Runs long term, keeps improving"}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>

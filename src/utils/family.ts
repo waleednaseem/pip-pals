@@ -1,7 +1,8 @@
 import {
   FamilyData, GroupExpensesData, ExpenseGroup, GroupExpense, GroupSettlement,
-  RatesCatalog, RateCategory, AppNotification, ExpenseEntry,
+  RatesCatalog, RateCategory, AppNotification, ExpenseEntry, Wife, Child,
 } from "@/types/family";
+import { convertCurrency } from "@/utils/exchangeRates";
 
 const FAMILY_KEY = "family-data";
 const GROUP_KEY = "group-expenses-data";
@@ -263,6 +264,8 @@ export const runRecurringEngine = () => {
 
   if (changed) saveFamilyData(data);
 
+  notifyFamilyDues(getFamilyData());
+
   // Subscription due reminders (next 7 days)
   const fam = getFamilyData();
   (fam.subscriptions || [])
@@ -285,10 +288,314 @@ export const runRecurringEngine = () => {
 };
 
 
+const monthStamp = () => new Date().toISOString().slice(0, 7);
+
+const dueThisMonth = (dayOfMonth: number) => {
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const due = new Date(now.getFullYear(), now.getMonth(), Math.min(28, Math.max(1, dayOfMonth || 1)));
+  const days = Math.round((due.getTime() - now.getTime()) / 86400000);
+  return { days, due };
+};
+
+/** One reminder per item per month for support, fees, medicine, games, kits, and remittances. */
+const notifyFamilyDues = (data: FamilyData) => {
+  const stamp = monthStamp();
+  const remind = (days: number) => days <= 7 && days >= -3;
+
+  data.wives.forEach((w) => {
+    const support = wifeSupportAmount(w);
+    const { days, due } = dueThisMonth(1);
+    if (support > 0 && remind(days)) {
+      addNotification({
+        title: `Support due: ${w.name}`,
+        description: `${w.supportType === "earning" ? `${w.supportPercent ?? 20}% of her income` : "Depends on you"} — ${support.toFixed(0)}`,
+        type: "payment",
+        priority: days <= 0 ? "high" : "medium",
+        dueDate: due.toISOString(),
+        refType: "wife",
+        refId: w.id,
+        dedupeKey: `support-wife-${w.id}-${stamp}`,
+      });
+    }
+    if (w.pregnant && remind(days)) {
+      addNotification({
+        title: `Care plan: ${w.name} is pregnant`,
+        description: "Check prenatal costs for this month",
+        type: "reminder",
+        priority: "medium",
+        dueDate: due.toISOString(),
+        refType: "wife",
+        refId: w.id,
+        dedupeKey: `pregnant-${w.id}-${stamp}`,
+      });
+    }
+  });
+
+  data.children.forEach((c) => {
+    if ((c.monthlyFee || 0) > 0) {
+      const { days, due } = dueThisMonth(c.feeDueDay || 1);
+      if (remind(days)) {
+        addNotification({
+          title: days < 0 ? `Fee overdue: ${c.name}` : `School fee: ${c.name}`,
+          description: `${c.schoolName || "Fee"} — ${c.monthlyFee} due on day ${c.feeDueDay || 1}`,
+          type: "payment",
+          priority: days <= 0 ? "high" : "medium",
+          dueDate: due.toISOString(),
+          refType: "child",
+          refId: c.id,
+          dedupeKey: `fee-${c.id}-${stamp}`,
+        });
+      }
+    }
+    if (c.unwell && (c.medicineMonthly || 0) > 0) {
+      const { days, due } = dueThisMonth(1);
+      if (remind(days)) {
+        addNotification({
+          title: `Medicine: ${c.name}`,
+          description: `${c.medicineMonthly} for ${c.medicineMonths || "ongoing"} months`,
+          type: "payment",
+          priority: "high",
+          dueDate: due.toISOString(),
+          refType: "child",
+          refId: c.id,
+          dedupeKey: `med-${c.id}-${stamp}`,
+        });
+      }
+    }
+    if (c.unwell && (c.treatmentMonthly || 0) > 0) {
+      const { days, due } = dueThisMonth(1);
+      if (remind(days)) {
+        addNotification({
+          title: `Treatment: ${c.name}`,
+          description: `${c.treatmentMonthly} for ${c.treatmentMonths || "ongoing"} months`,
+          type: "payment",
+          priority: "high",
+          dueDate: due.toISOString(),
+          refType: "child",
+          refId: c.id,
+          dedupeKey: `treat-${c.id}-${stamp}`,
+        });
+      }
+    }
+    if (c.playsPlaystation && (c.gamesPerMonth || 0) > 0) {
+      const { days, due } = dueThisMonth(1);
+      if (remind(days)) {
+        addNotification({
+          title: `Games: ${c.name}`,
+          description: `${c.gamesPerMonth} games × ${c.gamePrice || 0}`,
+          type: "payment",
+          priority: "low",
+          dueDate: due.toISOString(),
+          refType: "child",
+          refId: c.id,
+          dedupeKey: `games-${c.id}-${stamp}`,
+        });
+      }
+    }
+    if (c.inSports && (c.sportsKitCost || 0) > 0) {
+      const list = getNotifications();
+      const key = `kit-${c.id}`;
+      if (!list.some((n) => n.dedupeKey === key)) {
+        addNotification({
+          title: `Sports kit: ${c.name}`,
+          description: `Full new kit — ${c.sportsKitCost}`,
+          type: "payment",
+          priority: "medium",
+          refType: "child",
+          refId: c.id,
+          dedupeKey: key,
+        });
+      }
+    }
+  });
+
+  const remindAllowance = (
+    person: { id: string; name: string; monthlyAllowance?: number; allowanceCurrency?: string },
+    refType: "parent" | "sibling",
+  ) => {
+    if (!(person.monthlyAllowance || 0)) return;
+    const { days, due } = dueThisMonth(1);
+    if (!remind(days)) return;
+    addNotification({
+      title: `Send support: ${person.name}`,
+      description: `${person.monthlyAllowance} ${person.allowanceCurrency || ""}`.trim(),
+      type: "payment",
+      priority: "high",
+      dueDate: due.toISOString(),
+      refType,
+      refId: person.id,
+      dedupeKey: `allow-${refType}-${person.id}-${stamp}`,
+    });
+  };
+  data.parents.forEach((p) => remindAllowance(p, "parent"));
+  data.siblings.forEach((s) => remindAllowance(s, "sibling"));
+};
+
+const TAX_BRACKETS: Record<string, { min: number; max: number; rate: number }[]> = {
+  canada: [
+    { min: 0, max: 57375, rate: 15 },
+    { min: 57375, max: 114750, rate: 20.5 },
+    { min: 114750, max: 177882, rate: 26 },
+    { min: 177882, max: 253414, rate: 29 },
+    { min: 253414, max: Infinity, rate: 33 },
+  ],
+  usa: [
+    { min: 0, max: 11600, rate: 10 },
+    { min: 11600, max: 47150, rate: 12 },
+    { min: 47150, max: 100525, rate: 22 },
+    { min: 100525, max: 191950, rate: 24 },
+    { min: 191950, max: 243725, rate: 32 },
+    { min: 243725, max: 609350, rate: 35 },
+    { min: 609350, max: Infinity, rate: 37 },
+  ],
+  pakistan: [
+    { min: 0, max: 600000, rate: 0 },
+    { min: 600000, max: 1200000, rate: 2.5 },
+    { min: 1200000, max: 2400000, rate: 12.5 },
+    { min: 2400000, max: 3600000, rate: 22.5 },
+    { min: 3600000, max: 6000000, rate: 27.5 },
+    { min: 6000000, max: Infinity, rate: 35 },
+  ],
+  uae: [{ min: 0, max: Infinity, rate: 0 }],
+  ksa: [{ min: 0, max: Infinity, rate: 0 }],
+};
+
+export const yearlyProgressiveTax = (country: string, yearlyIncome: number) =>
+  progressiveTax(yearlyIncome, TAX_BRACKETS[country] || TAX_BRACKETS.canada);
+
+const progressiveTax = (income: number, brackets: { min: number; max: number; rate: number }[]) => {
+  if (income <= 0) return 0;
+  let tax = 0;
+  for (const bracket of brackets) {
+    if (income <= bracket.min) break;
+    const slice = Math.min(income, bracket.max) - bracket.min;
+    if (slice > 0) tax += slice * (bracket.rate / 100);
+  }
+  return tax;
+};
+
+/** Recurring family costs, plus the gross income that still leaves 20% to save after tax. */
+export const goodLifeTarget = (currency: string, country: string) => {
+  const data = getFamilyData();
+  let monthly = 0;
+  let oneTime = 0;
+  data.wives.forEach((w) => {
+    monthly += wifeSupportAmount(w) + sumExpenses(w.expenses);
+  });
+  data.children.forEach((c) => {
+    monthly += childMonthlyNeeds(c) + sumExpenses(c.expenses);
+    if (c.inSports) oneTime += c.sportsKitCost || 0;
+  });
+  data.parents.forEach((p) => {
+    monthly += allowanceInPrimary(p, currency) + sumExpenses(p.expenses);
+  });
+  data.siblings.forEach((s) => {
+    monthly += allowanceInPrimary(s, currency) + sumExpenses(s.expenses);
+  });
+  data.household.filter((h) => !h.hidden).forEach((h) => {
+    monthly += h.amount;
+  });
+
+  const monthlyTakeHome = monthly / 0.8;
+  const yearlyNet = monthlyTakeHome * 12;
+  const brackets = TAX_BRACKETS[country] || TAX_BRACKETS.canada;
+  let low = yearlyNet;
+  let high = Math.max(yearlyNet * 3, yearlyNet + 1);
+  for (let i = 0; i < 48; i++) {
+    const mid = (low + high) / 2;
+    if (mid - progressiveTax(mid, brackets) >= yearlyNet) high = mid;
+    else low = mid;
+  }
+
+  return {
+    monthlyCosts: monthly,
+    oneTime,
+    monthlyTakeHome,
+    monthlyGross: high / 12,
+    yearlyGross: high,
+  };
+};
+
+/** Of this gross monthly income, how much covers the household and how much can stay safe. */
+export const incomeUsePlan = (currency: string, country: string, monthlyGross: number) => {
+  const target = goodLifeTarget(currency, country);
+  const brackets = TAX_BRACKETS[country] || TAX_BRACKETS.canada;
+  const yearly = Math.max(0, monthlyGross) * 12;
+  const takeHome = (yearly - progressiveTax(yearly, brackets)) / 12;
+  const use = Math.min(takeHome, target.monthlyCosts);
+  const safe = Math.max(0, takeHome - target.monthlyCosts);
+  const short = Math.max(0, target.monthlyCosts - takeHome);
+  return { takeHome, use, safe, short, gross: monthlyGross, costs: target.monthlyCosts };
+};
+
+export const familySpendSlices = (currency: string) => {
+  const data = getFamilyData();
+  const categories: Record<string, number> = {};
+  const add = (name: string, amount: number) => {
+    if (amount > 0) categories[name] = (categories[name] || 0) + amount;
+  };
+  const people: { name: string; value: number }[] = [];
+
+  data.wives.forEach((w) => {
+    const support = wifeSupportAmount(w);
+    add("Wife support", support);
+    add("Wife expenses", sumExpenses(w.expenses));
+    if (support + sumExpenses(w.expenses) > 0) {
+      people.push({ name: w.name, value: support + sumExpenses(w.expenses) });
+    }
+  });
+  data.children.forEach((c) => {
+    if (c.monthlyFee) add("School fees", c.monthlyFee);
+    if (c.unwell) {
+      add("Medicine", c.medicineMonthly || 0);
+      add("Treatment", c.treatmentMonthly || 0);
+    }
+    if (c.playsPlaystation) add("Games", (c.gamesPerMonth || 0) * (c.gamePrice || 0));
+    if (c.inSports) add("Sports kits", c.sportsKitCost || 0);
+    add("Other child costs", sumExpenses(c.expenses));
+    const own = sumExpenses(c.expenses) + childMonthlyNeeds(c) + (c.inSports ? c.sportsKitCost || 0 : 0);
+    if (own > 0) people.push({ name: c.name, value: own });
+  });
+  data.parents.forEach((p) => add("Parents", allowanceInPrimary(p, currency) + sumExpenses(p.expenses)));
+  data.siblings.forEach((s) => add("Relatives", allowanceInPrimary(s, currency) + sumExpenses(s.expenses)));
+  data.household.filter((h) => !h.hidden).forEach((h) => add("Household", h.amount));
+
+  return {
+    categories: Object.entries(categories)
+      .map(([name, value]) => ({ name, value: Math.round(value) }))
+      .sort((a, b) => b.value - a.value),
+    people: people.sort((a, b) => b.value - a.value).slice(0, 10),
+  };
+};
+
 // ---------- Calculations ----------
 
 export const sumExpenses = (entries: { amount: number; hidden?: boolean }[]) =>
   entries.reduce((s, e) => s + (e.hidden ? 0 : (Number(e.amount) || 0)), 0);
+
+export const toPrimaryCurrency = (amount: number, from: string | undefined, primary: string) =>
+  convertCurrency(amount, from || primary, primary);
+
+export const allowanceInPrimary = (
+  person: { monthlyAllowance?: number; allowanceCurrency?: string },
+  primary: string,
+) => toPrimaryCurrency(person.monthlyAllowance || 0, person.allowanceCurrency, primary);
+
+export const wifeSupportAmount = (wife: Wife) => {
+  if (wife.supportType === "earning") {
+    const pct = wife.supportPercent ?? 20;
+    return ((wife.ownMonthlyIncome || 0) * pct) / 100;
+  }
+  return wife.monthlyAllowance || 0;
+};
+
+export const childMonthlyNeeds = (child: Child) => {
+  let total = child.monthlyFee || 0;
+  if (child.unwell) total += (child.medicineMonthly || 0) + (child.treatmentMonthly || 0);
+  if (child.playsPlaystation) total += (child.gamesPerMonth || 0) * (child.gamePrice || 0);
+  return total;
+};
 
 export const wifeTotal = (data: FamilyData, wifeId: string) => {
   const wife = data.wives.find(w => w.id === wifeId);
@@ -296,8 +603,8 @@ export const wifeTotal = (data: FamilyData, wifeId: string) => {
   const wifeSpend = sumExpenses(wife.expenses);
   const childSpend = data.children
     .filter(c => c.motherId === wifeId)
-    .reduce((s, c) => s + sumExpenses(c.expenses) + (c.monthlyFee || 0), 0);
-  return wifeSpend + (wife.monthlyAllowance || 0) + childSpend;
+    .reduce((s, c) => s + sumExpenses(c.expenses) + childMonthlyNeeds(c), 0);
+  return wifeSpend + wifeSupportAmount(wife) + childSpend;
 };
 
 export const loanOutstanding = (loan: { amount: number; payments: { amount: number }[] }) =>

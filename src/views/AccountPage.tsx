@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 export function AccountPage({ mode }: { mode: "login" | "signup" }) {
-  const { user, loading, login, signup } = useAuth();
+  const { user, loading, login, signup, pendingVerifyEmail, clearPendingVerify, resendVerification } = useAuth();
+  const [resent, setResent] = useState(false);
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -33,6 +34,37 @@ export function AccountPage({ mode }: { mode: "login" | "signup" }) {
     setBusy(false);
     if (message) setError(message);
   };
+
+  if (pendingVerifyEmail) {
+    return (
+      <div className="flex min-h-svh items-center justify-center bg-background px-4 py-8">
+        <div className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Pip Pals</p>
+          <h1 className="text-2xl font-semibold">Check your email</h1>
+          <p className="text-sm text-muted-foreground">
+            We sent a confirmation link to <span className="font-medium text-foreground">{pendingVerifyEmail}</span>.
+            Open it to prove this is your real email. You can log in after that.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                await resendVerification(pendingVerifyEmail);
+                setResent(true);
+              }}
+            >
+              Send link again
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => { clearPendingVerify(); setResent(false); }}>
+              Use a different email
+            </Button>
+          </div>
+          {resent && <p className="text-sm text-muted-foreground">If the account is waiting, a new link was sent.</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-svh items-center justify-center bg-background px-4 py-8">

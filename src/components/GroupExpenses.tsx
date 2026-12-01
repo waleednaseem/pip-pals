@@ -18,6 +18,7 @@ import {
 } from "@/utils/family";
 import { useToast } from "@/hooks/use-toast";
 import jsPDF from "jspdf";
+import { ExpenseDivider } from "@/components/ExpenseDivider";
 
 const fmt = (n: number, c: string) => `${c} ${(n || 0).toFixed(2)}`;
 
@@ -53,6 +54,7 @@ const RedDot = () => (
 export const GroupExpenses = () => {
   const [data, setData] = useState<GroupExpensesData>(() => getGroupData());
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"quick" | "groups">("quick");
   const { toast } = useToast();
 
   useEffect(() => {
@@ -73,19 +75,52 @@ export const GroupExpenses = () => {
 
   const active = data.groups.find((g) => g.id === activeId);
 
+  const switcher = (
+    <div className="grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        onClick={() => { setMode("quick"); setActiveId(null); }}
+        className={`rounded-xl border p-3 text-left ${mode === "quick" && !active ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"}`}
+      >
+        <div className="text-sm font-semibold">Quick split</div>
+        <div className="text-xs text-muted-foreground">One bill, split it now</div>
+      </button>
+      <button
+        type="button"
+        onClick={() => setMode("groups")}
+        className={`rounded-xl border p-3 text-left ${mode === "groups" || active ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"}`}
+      >
+        <div className="text-sm font-semibold">Saved groups</div>
+        <div className="text-xs text-muted-foreground">Keep friends and settle later</div>
+      </button>
+    </div>
+  );
+
   if (active) {
     return (
-      <GroupDetail
-        group={active}
-        onBack={() => setActiveId(null)}
-        onUpdate={(patch) => updateGroup(active.id, patch)}
-        onRemove={() => removeGroup(active.id)}
-        toast={toast}
-      />
+      <div className="space-y-4">
+        {switcher}
+        <GroupDetail
+          group={active}
+          onBack={() => setActiveId(null)}
+          onUpdate={(patch) => updateGroup(active.id, patch)}
+          onRemove={() => removeGroup(active.id)}
+          toast={toast}
+        />
+      </div>
     );
   }
 
-  return <GroupsList data={data} setData={setData} onOpen={setActiveId} onRemove={removeGroup} />;
+  return (
+    <div className="space-y-4">
+      {switcher}
+      {mode === "quick" ? (
+        <ExpenseDivider />
+      ) : (
+        <GroupsList data={data} setData={setData} onOpen={setActiveId} onRemove={removeGroup} />
+      )}
+    </div>
+  );
 };
 
 // ========== GROUPS LIST ==========

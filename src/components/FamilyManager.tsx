@@ -17,7 +17,7 @@ import {
   FamilyData, Wife, Child, Parent, Sibling, HouseholdExpense, FamilyEvent,
   Loan, ZakatRecord, ExpenseEntry, FamilyCountryKey, FAMILY_COUNTRY_OPTIONS,
 } from "@/types/family";
-import { getFamilyData, saveFamilyData, sumExpenses, wifeTotal, loanOutstanding, calcZakat, uid, addNotification } from "@/utils/family";
+import { getFamilyData, saveFamilyData, sumExpenses, wifeTotal, wifeSupportAmount, childMonthlyNeeds, allowanceInPrimary, loanOutstanding, calcZakat, uid, addNotification } from "@/utils/family";
 import { useToast } from "@/hooks/use-toast";
 import { RatesCatalog } from "@/components/family/RatesCatalog";
 import { QuickExpenseAdder } from "@/components/family/QuickExpenseAdder";
@@ -42,10 +42,10 @@ export const FamilyManager = ({ currency }: Props) => {
 
   // ============= Aggregated dashboard =============
   const totals = useMemo(() => {
-    const wives = data.wives.reduce((s, w) => s + sumExpenses(w.expenses) + (w.monthlyAllowance || 0), 0);
-    const children = data.children.reduce((s, c) => s + sumExpenses(c.expenses) + (c.monthlyFee || 0), 0);
-    const parents = data.parents.reduce((s, p) => s + sumExpenses(p.expenses) + (p.monthlyAllowance || 0), 0);
-    const siblings = data.siblings.reduce((s, sb) => s + sumExpenses(sb.expenses) + (sb.monthlyAllowance || 0), 0);
+    const wives = data.wives.reduce((s, w) => s + sumExpenses(w.expenses) + wifeSupportAmount(w), 0);
+    const children = data.children.reduce((s, c) => s + sumExpenses(c.expenses) + childMonthlyNeeds(c) + (c.inSports ? (c.sportsKitCost || 0) : 0), 0);
+    const parents = data.parents.reduce((s, p) => s + sumExpenses(p.expenses) + allowanceInPrimary(p, currency), 0);
+    const siblings = data.siblings.reduce((s, sb) => s + sumExpenses(sb.expenses) + allowanceInPrimary(sb, currency), 0);
     const household = data.household.filter((h) => !h.hidden).reduce((s, h) => s + h.amount, 0);
     const events = data.events.filter((e) => !e.hidden).reduce((s, e) => s + e.amount, 0);
     const loanOwe = data.loans.filter(l => l.type === "borrowed" && l.status === "active").reduce((s, l) => s + loanOutstanding(l), 0);
@@ -73,7 +73,7 @@ export const FamilyManager = ({ currency }: Props) => {
           <TabsTrigger value="wives" className="flex-1 min-w-[110px] gap-1"><Heart className="h-4 w-4" />Wives & Kids</TabsTrigger>
           <TabsTrigger value="rates" className="flex-1 min-w-[110px] gap-1"><Tag className="h-4 w-4" />Rates</TabsTrigger>
           <TabsTrigger value="parents" className="flex-1 min-w-[110px] gap-1"><Users className="h-4 w-4" />Parents</TabsTrigger>
-          <TabsTrigger value="siblings" className="flex-1 min-w-[110px] gap-1"><UserPlus className="h-4 w-4" />Siblings</TabsTrigger>
+          <TabsTrigger value="siblings" className="flex-1 min-w-[110px] gap-1"><UserPlus className="h-4 w-4" />Relatives</TabsTrigger>
           <TabsTrigger value="household" className="flex-1 min-w-[110px] gap-1"><Home className="h-4 w-4" />Household</TabsTrigger>
           <TabsTrigger value="events" className="flex-1 min-w-[110px] gap-1"><CalendarDays className="h-4 w-4" />Events</TabsTrigger>
           <TabsTrigger value="loans" className="flex-1 min-w-[110px] gap-1"><Wallet className="h-4 w-4" />Loans</TabsTrigger>
@@ -444,8 +444,33 @@ const WifeCard = ({ wife, data, setData, currency, onUpdate, onRemove }: any) =>
             <Input type="number" value={wife.mahrTotal ?? ""} onChange={e => onUpdate({ mahrTotal: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
           <div><Label className="text-xs">Dower paid</Label>
             <Input type="number" value={wife.mahrPaid ?? ""} onChange={e => onUpdate({ mahrPaid: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
-          <div><Label className="text-xs">Monthly Allowance</Label>
-            <Input type="number" value={wife.monthlyAllowance ?? ""} onChange={e => onUpdate({ monthlyAllowance: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
+          <div><Label className="text-xs">Support type</Label>
+            <Select value={wife.supportType || "dependent"} onValueChange={(v: "dependent" | "earning") => onUpdate({ supportType: v, supportPercent: v === "earning" ? (wife.supportPercent ?? 20) : wife.supportPercent })}>
+              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="dependent">Depends on me</SelectItem>
+                <SelectItem value="earning">Earns her own income</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {wife.supportType === "earning" ? (
+            <>
+              <div><Label className="text-xs">Her monthly income</Label>
+                <Input type="number" value={wife.ownMonthlyIncome ?? ""} onChange={e => onUpdate({ ownMonthlyIncome: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
+              <div><Label className="text-xs">Support % I give</Label>
+                <Input type="number" value={wife.supportPercent ?? 20} onChange={e => onUpdate({ supportPercent: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
+            </>
+          ) : (
+            <div><Label className="text-xs">Monthly support I give</Label>
+              <Input type="number" value={wife.monthlyAllowance ?? ""} onChange={e => onUpdate({ monthlyAllowance: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
+          )}
+          <div className="flex items-end">
+            <label className="flex items-center gap-2 text-xs h-8">
+              <input type="checkbox" checked={!!wife.pregnant} onChange={e => onUpdate({ pregnant: e.target.checked })} />
+              Pregnant
+            </label>
+          </div>
+          <div className="col-span-2 text-xs text-muted-foreground flex items-center">This month I give: {fmt(wifeSupportAmount(wife), currency)}</div>
           <div><Label className="text-xs">Wallet Balance</Label>
             <Input type="number" value={wife.walletBalance ?? ""} onChange={e => onUpdate({ walletBalance: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
         </div>
@@ -504,7 +529,7 @@ const computeAge = (dob?: string) => {
 };
 
 const ChildBlock = ({ child, currency, onUpdate, onRemove }: any) => {
-  const total = sumExpenses(child.expenses) + (child.monthlyFee || 0);
+  const total = sumExpenses(child.expenses) + childMonthlyNeeds(child) + (child.inSports ? (child.sportsKitCost || 0) : 0);
   const age = computeAge(child.dob);
   return (
     <div className="border border-border/50 rounded p-3 space-y-2 bg-muted/20">
@@ -542,6 +567,28 @@ const ChildBlock = ({ child, currency, onUpdate, onRemove }: any) => {
         <div><Label className="text-[10px]">School</Label><Input value={child.schoolName || ""} onChange={e => onUpdate({ schoolName: e.target.value })} className="h-7 text-xs" /></div>
         <div><Label className="text-[10px]">Class</Label><Input value={child.schoolClass || ""} onChange={e => onUpdate({ schoolClass: e.target.value })} className="h-7 text-xs" /></div>
         <div><Label className="text-[10px]">Monthly Fee</Label><Input type="number" value={child.monthlyFee ?? ""} onChange={e => onUpdate({ monthlyFee: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+        <div className="col-span-2 flex flex-wrap gap-3 items-end text-[10px]">
+          <label className="flex items-center gap-1"><input type="checkbox" checked={!!child.unwell} onChange={e => onUpdate({ unwell: e.target.checked })} />Unwell</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={!!child.inSports} onChange={e => onUpdate({ inSports: e.target.checked })} />Sports</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={!!child.playsPlaystation} onChange={e => onUpdate({ playsPlaystation: e.target.checked, gamesPerMonth: child.gamesPerMonth || 5 })} />PlayStation</label>
+        </div>
+        {child.unwell && (
+          <>
+            <div><Label className="text-[10px]">Medicine months</Label><Input type="number" value={child.medicineMonths ?? ""} onChange={e => onUpdate({ medicineMonths: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+            <div><Label className="text-[10px]">Medicine / month</Label><Input type="number" value={child.medicineMonthly ?? ""} onChange={e => onUpdate({ medicineMonthly: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+            <div><Label className="text-[10px]">Treatment months</Label><Input type="number" value={child.treatmentMonths ?? ""} onChange={e => onUpdate({ treatmentMonths: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+            <div><Label className="text-[10px]">Treatment / month</Label><Input type="number" value={child.treatmentMonthly ?? ""} onChange={e => onUpdate({ treatmentMonthly: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+          </>
+        )}
+        {child.inSports && (
+          <div><Label className="text-[10px]">Full kit cost</Label><Input type="number" value={child.sportsKitCost ?? ""} onChange={e => onUpdate({ sportsKitCost: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+        )}
+        {child.playsPlaystation && (
+          <>
+            <div><Label className="text-[10px]">Games / month</Label><Input type="number" value={child.gamesPerMonth ?? 5} onChange={e => onUpdate({ gamesPerMonth: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+            <div><Label className="text-[10px]">Price per game</Label><Input type="number" value={child.gamePrice ?? ""} onChange={e => onUpdate({ gamePrice: parseFloat(e.target.value) || 0 })} className="h-7 text-xs" /></div>
+          </>
+        )}
         <div><Label className="text-[10px]">Fee due day (1–28)</Label><Input type="number" min={1} max={28} value={child.feeDueDay ?? ""} onChange={e => onUpdate({ feeDueDay: Math.min(28, Math.max(1, parseInt(e.target.value) || 1)) })} className="h-7 text-xs" /></div>
       </div>
       <QuickExpenseAdder
@@ -583,7 +630,7 @@ const PersonSection = ({ data, setData, currency, kind }: any) => {
   const remove = (id: string) =>
     setData({ ...data, [kind]: list.filter(p => p.id !== id) });
 
-  const relOptions = kind === "parents" ? ["father", "mother"] : ["brother", "sister"];
+  const relOptions = kind === "parents" ? ["father", "mother"] : ["brother", "sister", "aunt", "uncle"];
 
   return (
     <>
@@ -602,7 +649,7 @@ const PersonSection = ({ data, setData, currency, kind }: any) => {
       </Card>
 
       {list.map((p: any) => {
-        const total = sumExpenses(p.expenses) + (p.monthlyAllowance || 0);
+        const total = sumExpenses(p.expenses) + allowanceInPrimary(p, currency);
         return (
           <Card key={p.id} className="border-primary/20">
             <CardHeader className="pb-3">
@@ -633,6 +680,16 @@ const PersonSection = ({ data, setData, currency, kind }: any) => {
                 </div>
                 <div><Label className="text-xs">Monthly Allowance</Label>
                   <Input type="number" value={p.monthlyAllowance ?? ""} onChange={e => update(p.id, { monthlyAllowance: parseFloat(e.target.value) || 0 })} className="h-8" /></div>
+                <div><Label className="text-xs">Allowance currency</Label>
+                  <Select value={p.allowanceCurrency || currency} onValueChange={(v: string) => update(p.id, { allowanceCurrency: v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["CAD", "PKR", "AED", "USD", "SAR"].map((code) => (
+                        <SelectItem key={code} value={code}>{code}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div className="col-span-2"><Label className="text-xs">Notes</Label>
                   <Input value={p.notes || ""} onChange={e => update(p.id, { notes: e.target.value })} className="h-8" /></div>
               </div>

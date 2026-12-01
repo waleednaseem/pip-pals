@@ -1,6 +1,7 @@
 import { json } from "@/lib/server/auth";
 import { fetchAllIdeaFeeds } from "@/lib/server/businessIdeasFeed";
 import { COL, getDb } from "@/lib/server/mongo";
+import { cleanIdeaDescription, filterBusinessIdeas, looksLikeBusinessIdea } from "@/lib/ideaFilter";
 import type { BusinessIdea } from "@/types/businessIdeas";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ function asIdea(doc: Record<string, unknown>): BusinessIdea {
     title: String(doc.title || ""),
     link: String(doc.link || ""),
     pubDate: String(doc.pubDate || ""),
-    description: String(doc.description || ""),
+    description: cleanIdeaDescription(String(doc.description || "")),
     category: String(doc.category || "Uncategorized"),
     originCountry: String(doc.originCountry || "Unknown"),
     suitableCountries: Array.isArray(doc.suitableCountries)
@@ -41,6 +42,8 @@ async function upsertIdeas(items: BusinessIdea[]) {
 
     const existing = await col.findOne({ dedupeKey });
     if (!existing) {
+      // Keep the saved list on-topic: weekly threads, help requests and hobby demos are never stored.
+      if (!looksLikeBusinessIdea(item)) continue;
       await col.insertOne({
         id: dedupeKey,
         dedupeKey,
@@ -91,7 +94,7 @@ async function upsertIdeas(items: BusinessIdea[]) {
   return {
     inserted,
     updated,
-    items: docs.map((doc) => asIdea(doc as Record<string, unknown>)),
+    items: filterBusinessIdeas(docs.map((doc) => asIdea(doc as Record<string, unknown>))),
   };
 }
 
@@ -111,7 +114,7 @@ export async function POST() {
         inserted: 0,
         updated: 0,
         count: docs.length,
-        items: docs.map((doc) => asIdea(doc as Record<string, unknown>)),
+        items: filterBusinessIdeas(docs.map((doc) => asIdea(doc as Record<string, unknown>))),
         errors: feed.errors.length ? feed.errors : [],
         fetchedAt: Date.now(),
         stale: docs.length > 0,

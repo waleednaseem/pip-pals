@@ -163,7 +163,7 @@ export default function BusinessIdeas() {
   }, [ideas, countryFilter, languageFilter, maxBudget]);
 
   return (
-    <Card className="w-full">
+    <Card className="w-full min-w-0 max-w-full [contain:inline-size]">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <CardTitle className="flex items-center gap-2">
@@ -365,12 +365,12 @@ export default function BusinessIdeas() {
                 </div>
 
                 <div className="text-sm font-medium flex items-start gap-1.5">
-                  <span className="flex-1">{idea.title}</span>
+                  <span className="flex-1 min-w-0 break-words">{idea.title}</span>
                   <ExternalLink className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
                 </div>
 
                 {idea.description && (
-                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{idea.description}</p>
+                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2 break-words">{idea.description}</p>
                 )}
 
                 <div className="flex items-center gap-3 mt-2 flex-wrap text-xs">

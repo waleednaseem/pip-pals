@@ -5,7 +5,7 @@ import {
   FAMILY_COUNTRY_OPTIONS,
 } from "@/types/family";
 import { LifelineData } from "@/types/lifeline";
-import { getFamilyData } from "@/utils/family";
+import { allowanceInPrimary, childMonthlyNeeds, getFamilyData, wifeSupportAmount } from "@/utils/family";
 import { getLifelineData } from "@/utils/lifeline";
 
 export const COUNTRY_META: Record<
@@ -119,7 +119,8 @@ export const buildHQDashboard = (
       if (e.recurring && !e.parentRecurringId) return;
       if (isSameMonth(e.date, ym)) addFam(resolvePersonCountry(e.country, c), e.amount);
     });
-    if (w.monthlyAllowance) addFam(c, w.monthlyAllowance);
+    const support = wifeSupportAmount(w);
+    if (support) addFam(c, support);
   });
 
   fam.children.forEach((c) => {
@@ -133,7 +134,9 @@ export const buildHQDashboard = (
       if (e.recurring && !e.parentRecurringId) return;
       if (isSameMonth(e.date, ym)) addFam(resolvePersonCountry(e.country, country), e.amount);
     });
-    if (c.monthlyFee) addFam(country, c.monthlyFee);
+    const needs = childMonthlyNeeds(c);
+    if (needs) addFam(country, needs);
+    if (c.inSports && c.sportsKitCost) addFam(country, c.sportsKitCost);
   });
 
   fam.parents.forEach((p) => {
@@ -143,7 +146,8 @@ export const buildHQDashboard = (
       if (e.recurring && !e.parentRecurringId) return;
       if (isSameMonth(e.date, ym)) addFam(c, e.amount);
     });
-    if (p.monthlyAllowance) addFam(c, p.monthlyAllowance);
+    const parentPay = allowanceInPrimary(p, currency || "CAD");
+    if (parentPay) addFam(c, parentPay);
   });
 
   fam.siblings.forEach((s) => {
@@ -153,7 +157,8 @@ export const buildHQDashboard = (
       if (e.recurring && !e.parentRecurringId) return;
       if (isSameMonth(e.date, ym)) addFam(c, e.amount);
     });
-    if (s.monthlyAllowance) addFam(c, s.monthlyAllowance);
+    const relativePay = allowanceInPrimary(s, currency);
+    if (relativePay) addFam(c, relativePay);
   });
 
   fam.household.forEach((h) => {
@@ -240,7 +245,7 @@ export const buildHQDashboard = (
     const spend =
       w.expenses
         .filter((e) => !e.hidden && !(e.recurring && !e.parentRecurringId) && isSameMonth(e.date, ym))
-        .reduce((s, e) => s + e.amount, 0) + (w.monthlyAllowance || 0);
+        .reduce((s, e) => s + e.amount, 0) + wifeSupportAmount(w);
     return {
       id: w.id,
       name: w.name,
@@ -263,7 +268,7 @@ export const buildHQDashboard = (
       mother: mother?.name || "—",
       country,
       spend,
-      fee: c.monthlyFee || 0,
+      fee: childMonthlyNeeds(c),
     };
   });
 
@@ -278,7 +283,7 @@ export const buildHQDashboard = (
       value: fam.parents.reduce(
         (s, p) =>
           s +
-          (p.monthlyAllowance || 0) +
+          allowanceInPrimary(p, currency) +
           p.expenses
             .filter((e) => !e.hidden && isSameMonth(e.date, ym))
             .reduce((a, e) => a + e.amount, 0),

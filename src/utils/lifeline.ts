@@ -8,7 +8,8 @@ import {
   LifelineBackupPayload,
   RecurringFreq,
 } from "@/types/lifeline";
-import { getFamilyData, getNotifications, getRatesCatalog, addNotification, uid } from "@/utils/family";
+import { getFamilyData, getNotifications, getRatesCatalog, addNotification, uid, wifeSupportAmount, childMonthlyNeeds, allowanceInPrimary } from "@/utils/family";
+import { refreshDailyRates, FALLBACK_USD_RATES } from "@/utils/exchangeRates";
 
 const LIFELINE_STORAGE_KEY = "forex-lifeline-data";
 const FAMILY_KEY = "family-data";
@@ -27,6 +28,7 @@ const FALLBACK_RATES: Record<string, number> = {
 };
 
 export const getLifelineData = (): LifelineData | null => {
+  if (typeof window === "undefined") return null;
   const stored = localStorage.getItem(LIFELINE_STORAGE_KEY);
   if (!stored) return null;
   try {
@@ -96,40 +98,11 @@ export const deleteTransaction = (id: string): void => {
   saveLifelineData(data);
 };
 
-// In-memory cache for exchange rates (per currency, per day)
-const rateCache: Record<string, { rate: number; date: string }> = {};
-
 export const getExchangeRate = async (targetCurrency: string): Promise<number> => {
-  if (targetCurrency === "USD") return 1;
-
-  const now = new Date();
-  const todayStr = now.toDateString();
-
-  if (rateCache[targetCurrency] && rateCache[targetCurrency].date === todayStr) {
-    return rateCache[targetCurrency].rate;
-  }
-
-  try {
-    const response = await fetch(`https://api.exchangerate-api.com/v4/latest/USD`);
-    const rates = await response.json();
-    const rate = rates.rates[targetCurrency];
-
-    if (!rate) throw new Error(`Rate for ${targetCurrency} not found`);
-
-    for (const [currency, value] of Object.entries(rates.rates)) {
-      rateCache[currency] = { rate: value as number, date: todayStr };
-    }
-
-    return rate;
-  } catch (error) {
-    console.error("Failed to fetch exchange rate:", error);
-
-    if (FALLBACK_RATES[targetCurrency]) {
-      return FALLBACK_RATES[targetCurrency];
-    }
-
-    return 1;
-  }
+  const code = targetCurrency.toUpperCase();
+  if (code === "USD") return 1;
+  const pack = await refreshDailyRates();
+  return pack.rates[code] || FALLBACK_USD_RATES[code] || FALLBACK_RATES[code] || 1;
 };
 
 export const calculateTaxOwed = (
@@ -198,6 +171,38 @@ export const payTax = async (
 
   data.transactions.push(taxTransaction);
   saveLifelineData(data);
+};
+
+export const recordMonthlyTax = (amountLocal: number, exchangeRate: number): boolean => {
+  const data = getLifelineData();
+  if (!data || amountLocal <= 0) return false;
+  const month = new Date().toISOString().slice(0, 7);
+  const already = data.transactions
+    .filter((t) => t.type === "tax" && t.date.slice(0, 7) === month)
+    .reduce((sum, t) => sum + t.amount, 0);
+  const due = Math.max(0, amountLocal - already);
+  if (due <= 0) return false;
+
+  if (!data.taxPayments) data.taxPayments = [];
+  data.taxPayments.push({
+    id: crypto.randomUUID(),
+    amount: exchangeRate > 0 ? due / exchangeRate : due,
+    amountLocal: due,
+    exchangeRate,
+    date: new Date().toISOString(),
+    earningsIds: [],
+  });
+  data.transactions.push({
+    id: crypto.randomUUID(),
+    amount: due,
+    amountUSD: exchangeRate > 0 ? due / exchangeRate : due,
+    description: `Income tax ${month}`,
+    date: new Date().toISOString(),
+    type: "tax",
+    exchangeRate,
+  });
+  saveLifelineData(data);
+  return true;
 };
 
 export const calculateLifelineStats = (
@@ -422,7 +427,16 @@ export const syncFamilyExpensesToLifeline = (): number => {
     date: string,
     targetCountry: string
   ) => {
-    if (!amount || amount <= 0 || existingIds.has(expenseId)) return;
+    if (!amount || amount <= 0) return;
+    if (existingIds.has(expenseId)) {
+      const patch = (list: Transaction[]) => {
+        const found = list.find((t) => t.familyExpenseId === expenseId);
+        if (found) found.amount = amount;
+      };
+      patch(data.transactions);
+      (data.externalCountryData || []).forEach((ext) => patch(ext.transactions));
+      return;
+    }
 
     const isExternal = targetCountry !== mainCountry;
 
@@ -482,12 +496,13 @@ export const syncFamilyExpensesToLifeline = (): number => {
         e.country || country
       );
     });
-    if (w.monthlyAllowance && w.monthlyAllowance > 0) {
+    const support = wifeSupportAmount(w);
+    if (support > 0) {
       const monthKey = new Date().toISOString().slice(0, 7);
       pushFamilyExpense(
         `allowance-wife-${w.id}-${monthKey}`,
-        w.monthlyAllowance,
-        `${w.name} monthly allowance`,
+        support,
+        `${w.name} monthly support`,
         new Date().toISOString(),
         country
       );
@@ -508,12 +523,22 @@ export const syncFamilyExpensesToLifeline = (): number => {
         e.country || country
       );
     });
-    if (c.monthlyFee && c.monthlyFee > 0) {
+    const needs = childMonthlyNeeds(c);
+    if (needs > 0) {
       const monthKey = new Date().toISOString().slice(0, 7);
       pushFamilyExpense(
-        `fee-child-${c.id}-${monthKey}`,
-        c.monthlyFee,
-        `${c.name} school fee`,
+        `needs-child-${c.id}-${monthKey}`,
+        needs,
+        `${c.name} monthly needs`,
+        new Date().toISOString(),
+        country
+      );
+    }
+    if (c.inSports && (c.sportsKitCost || 0) > 0) {
+      pushFamilyExpense(
+        `kit-child-${c.id}`,
+        c.sportsKitCost || 0,
+        `${c.name} sports kit`,
         new Date().toISOString(),
         country
       );
@@ -533,11 +558,12 @@ export const syncFamilyExpensesToLifeline = (): number => {
         e.country || country
       );
     });
-    if (p.monthlyAllowance && p.monthlyAllowance > 0) {
+    const parentPay = allowanceInPrimary(p, data.settings.currency);
+    if (parentPay > 0) {
       const monthKey = new Date().toISOString().slice(0, 7);
       pushFamilyExpense(
         `allowance-parent-${p.id}-${monthKey}`,
-        p.monthlyAllowance,
+        parentPay,
         `${p.name} monthly allowance`,
         new Date().toISOString(),
         country
@@ -558,11 +584,12 @@ export const syncFamilyExpensesToLifeline = (): number => {
         e.country || country
       );
     });
-    if (s.monthlyAllowance && s.monthlyAllowance > 0) {
+    const relativePay = allowanceInPrimary(s, data.settings.currency);
+    if (relativePay > 0) {
       const monthKey = new Date().toISOString().slice(0, 7);
       pushFamilyExpense(
         `allowance-sibling-${s.id}-${monthKey}`,
-        s.monthlyAllowance,
+        relativePay,
         `${s.name} monthly allowance`,
         new Date().toISOString(),
         country

@@ -72,6 +72,12 @@ export interface Wife {
   mahrTotal?: number;
   mahrPaid?: number;
   monthlyAllowance?: number;
+  /** dependent = you fully support her. earning = she has her own income. */
+  supportType?: "dependent" | "earning";
+  ownMonthlyIncome?: number;
+  /** Share of her income you still give. Used when supportType is earning. */
+  supportPercent?: number;
+  pregnant?: boolean;
   walletBalance?: number; // current funds you have allocated to her
   notes?: string;
   expenses: ExpenseEntry[];
@@ -89,6 +95,16 @@ export interface Child {
   schoolClass?: string;
   monthlyFee?: number;
   feeDueDay?: number; // 1–28 day of month fee is due
+  unwell?: boolean;
+  medicineMonths?: number;
+  medicineMonthly?: number;
+  treatmentMonths?: number;
+  treatmentMonthly?: number;
+  inSports?: boolean;
+  sportsKitCost?: number;
+  playsPlaystation?: boolean;
+  gamesPerMonth?: number;
+  gamePrice?: number;
   notes?: string;
   expenses: ExpenseEntry[];
 }
@@ -99,6 +115,8 @@ export interface Parent {
   relation: "father" | "mother";
   country?: FamilyCountryKey;
   monthlyAllowance?: number;
+  /** Currency the allowance was entered in. Converted into the Lifeline currency for totals. */
+  allowanceCurrency?: string;
   notes?: string;
   expenses: ExpenseEntry[];
 }
@@ -106,9 +124,10 @@ export interface Parent {
 export interface Sibling {
   id: string;
   name: string;
-  relation: "brother" | "sister";
+  relation: "brother" | "sister" | "aunt" | "uncle";
   country?: FamilyCountryKey;
   monthlyAllowance?: number;
+  allowanceCurrency?: string;
   notes?: string;
   expenses: ExpenseEntry[];
 }

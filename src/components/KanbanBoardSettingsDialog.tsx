@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Settings, Plus, Trash2, ArrowUp, ArrowDown, Tag } from "lucide-react";
-import { KanbanBoard, KanbanColumn, KanbanLabel } from "@/types/kanban";
+import { KanbanBoard, KanbanColumn, KanbanLabel, KanbanMember } from "@/types/kanban";
 import { MEMBER_COLOR_PALETTE, uid } from "@/utils/kanban";
 import { useToast } from "@/hooks/use-toast";
 
@@ -18,10 +18,12 @@ interface KanbanBoardSettingsDialogProps {
   board: KanbanBoard;
   onUpdate: (patch: Partial<KanbanBoard>) => void;
   onDeleteBoard: () => void;
+  /** Real teammates, shown only in team mode. */
+  teamMembers?: KanbanMember[];
 }
 
 export const KanbanBoardSettingsDialog = ({
-  open, onClose, board, onUpdate, onDeleteBoard,
+  open, onClose, board, onUpdate, onDeleteBoard, teamMembers,
 }: KanbanBoardSettingsDialogProps) => {
   const { toast } = useToast();
   const [colName, setColName] = useState("");
@@ -212,6 +214,50 @@ export const KanbanBoardSettingsDialog = ({
                 </Button>
               </div>
             </div>
+            <div>
+              <Label className="text-xs">This board is a</Label>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                {(["project", "product"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => onUpdate({ kind: k })}
+                    className={`rounded-lg border p-2 text-sm capitalize ${
+                      (board.kind || "project") === k ? "border-primary bg-primary/10 font-medium" : "border-border/50"
+                    }`}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {teamMembers && teamMembers.length > 0 && (
+              <div>
+                <Label className="text-xs">Who works on it</Label>
+                <p className="text-[11px] text-muted-foreground">Leave everyone unticked to show it to the whole team.</p>
+                <div className="mt-1 max-h-44 space-y-1 overflow-y-auto rounded-lg border border-border/50 p-2">
+                  {teamMembers.map((m) => {
+                    const on = (board.memberIds || []).includes(m.id);
+                    return (
+                      <label key={m.id} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={on}
+                          onCheckedChange={() =>
+                            onUpdate({
+                              memberIds: on
+                                ? (board.memberIds || []).filter((id) => id !== m.id)
+                                : [...(board.memberIds || []), m.id],
+                            })
+                          }
+                        />
+                        <span className="flex-1 truncate">{m.name}</span>
+                        {m.role && <span className="text-[10px] uppercase text-muted-foreground">{m.role}</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <Button
               variant="outline"
               className="w-full text-red-500 hover:text-red-600"

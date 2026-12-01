@@ -11,6 +11,8 @@ export interface KanbanMember {
   role?: string;
   /** Reserved for future Google-login linkage. Unused for now. */
   linkedUserId?: string;
+  /** Real, verified email of the account (team mode). */
+  email?: string;
   createdAt: string;
 }
 
@@ -100,6 +102,10 @@ export interface KanbanBoard {
   createdAt: string;
   columns: KanbanColumn[];
   labels: KanbanLabel[];
+  /** A project is delivery work; a product is something we run long term. */
+  kind?: "project" | "product";
+  /** Team members working on this board (team mode). */
+  memberIds?: string[];
 }
 
 export interface KanbanFilters {
@@ -116,4 +122,8 @@ export interface KanbanData {
   members: KanbanMember[];
   tasks: KanbanTask[];
   activeBoardId: string | null;
+  /** Ids removed by the boss; stops them coming back when teammates sync. */
+  deletedTaskIds?: string[];
 }
+
+export type TeamRole = "boss" | "developer" | "tester" | "devops";

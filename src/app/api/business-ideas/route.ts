@@ -1,5 +1,6 @@
 import { json } from "@/lib/server/auth";
 import { COL, getDb } from "@/lib/server/mongo";
+import { cleanIdeaDescription, filterBusinessIdeas } from "@/lib/ideaFilter";
 import type { BusinessIdea } from "@/types/businessIdeas";
 
 export const runtime = "nodejs";
@@ -11,7 +12,7 @@ function asIdea(doc: Record<string, unknown>): BusinessIdea {
     title: String(doc.title || ""),
     link: String(doc.link || ""),
     pubDate: String(doc.pubDate || ""),
-    description: String(doc.description || ""),
+    description: cleanIdeaDescription(String(doc.description || "")),
     category: String(doc.category || "Uncategorized"),
     originCountry: String(doc.originCountry || "Unknown"),
     suitableCountries: Array.isArray(doc.suitableCountries)
@@ -43,7 +44,7 @@ export async function GET(req: Request) {
     return json({
       ok: true,
       count: docs.length,
-      items: docs.map((doc) => asIdea(doc as Record<string, unknown>)),
+      items: filterBusinessIdeas(docs.map((doc) => asIdea(doc as Record<string, unknown>))),
       fetchedAt: Date.now(),
     });
   } catch (error) {
@@ -138,7 +139,7 @@ export async function POST(req: Request) {
       inserted,
       updated,
       count: docs.length,
-      items: docs.map((doc) => asIdea(doc as Record<string, unknown>)),
+      items: filterBusinessIdeas(docs.map((doc) => asIdea(doc as Record<string, unknown>))),
       fetchedAt: Date.now(),
     });
   } catch (error) {

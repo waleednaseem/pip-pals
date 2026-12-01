@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   DndContext, DragEndEvent, DragOverlay, DragStartEvent, PointerSensor, closestCorners, useSensor, useSensors,
 } from "@dnd-kit/core";
@@ -8,13 +8,16 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Plus, Users, Settings, Download, ChevronDown, LayoutGrid, AlertTriangle,
+  Plus, Users, Settings, Download, ChevronDown, LayoutGrid, AlertTriangle, Cloud, CloudOff, Loader2,
 } from "lucide-react";
-import { KanbanData, KanbanFilters, KanbanTask, SortDirection, SortMode, KanbanView } from "@/types/kanban";
+import { KanbanData, KanbanFilters, KanbanMember, KanbanTask, SortDirection, SortMode, KanbanView } from "@/types/kanban";
 import {
   getKanbanData, saveKanbanData, createBoard, createEmptyTask, sortTasks, filterTasks,
-  countOverdue, logActivity, exportBoardCSV,
+  countOverdue, logActivity, exportBoardCSV, normalizeKanbanData,
 } from "@/utils/kanban";
+import { boardHasMember, canManageTeam, roleLabel } from "@/utils/kanbanTeam";
+import { teamApi, type RemoteKanban, type TeamDetail } from "@/lib/teamApi";
+import { KanbanTeamMembersDialog } from "./KanbanTeamMembersDialog";
 import { KanbanColumnView } from "./KanbanColumnView";
 import { KanbanCard } from "./KanbanCard";
 import { KanbanTaskDialog } from "./KanbanTaskDialog";
@@ -29,10 +32,44 @@ const emptyFilters: KanbanFilters = {
   search: "", assigneeIds: [], labelIds: [], priorities: [], types: [], viewAsMemberId: null,
 };
 
-export const KanbanBoard = () => {
+export interface KanbanTeamProps {
+  detail: TeamDetail;
+  initial: RemoteKanban;
+  onDetail: (detail: TeamDetail) => void;
+  reload: () => void;
+}
+
+const fromRemote = (remote: RemoteKanban, activeBoardId: string | null): KanbanData => {
+  const clean = normalizeKanbanData({
+    boards: remote.boards as KanbanData["boards"],
+    tasks: remote.tasks as KanbanData["tasks"],
+    deletedTaskIds: remote.deletedTaskIds,
+  });
+  const active = clean.boards.some((b) => b.id === activeBoardId) ? activeBoardId : clean.boards[0]?.id || null;
+  return { ...clean, members: [], activeBoardId: active };
+};
+
+export const KanbanBoard = ({ team }: { team?: KanbanTeamProps }) => {
   const { toast } = useToast();
-  const [data, setData] = useState<KanbanData>(() => getKanbanData());
-  const [showNewBoard, setShowNewBoard] = useState(data.boards.length === 0);
+  const [data, setDataRaw] = useState<KanbanData>(() => (team ? fromRemote(team.initial, null) : getKanbanData()));
+  const dirty = useRef(false);
+  const version = useRef(0);
+  const inflight = useRef(false);
+  const knownRev = useRef(team?.initial.rev ?? 0);
+  const [syncState, setSyncState] = useState<"saved" | "saving" | "error">("saved");
+  const [retryTick, setRetryTick] = useState(0);
+
+  /** Every edit marks the team copy as needing a save. */
+  const setData: Dispatch<SetStateAction<KanbanData>> = useCallback((update) => {
+    dirty.current = true;
+    version.current += 1;
+    setDataRaw(update);
+  }, []);
+
+  const isBoss = !team || canManageTeam(team.detail.myRole);
+  const members: KanbanMember[] = team ? team.detail.members : data.members;
+  const myId = team ? team.detail.myUserId : null;
+  const [showNewBoard, setShowNewBoard] = useState(data.boards.length === 0 && isBoss);
   const [showMembers, setShowMembers] = useState(false);
   const [showBoardSettings, setShowBoardSettings] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
@@ -43,8 +80,56 @@ export const KanbanBoard = () => {
   const [view, setView] = useState<KanbanView>("board");
 
   useEffect(() => {
-    saveKanbanData(data);
-  }, [data]);
+    if (!team) saveKanbanData(data);
+  }, [data, team]);
+
+  const applyRemote = useCallback((remote: RemoteKanban) => {
+    knownRev.current = remote.rev;
+    setDataRaw((prev) => fromRemote(remote, prev.activeBoardId));
+  }, []);
+
+  const teamId = team?.detail.id;
+  const onDetail = team?.onDetail;
+
+  // Send my edits to the team (merged on the server so nobody's work is lost).
+  useEffect(() => {
+    if (!teamId || !dirty.current) return;
+    const sentVersion = version.current;
+    setSyncState("saving");
+    const timer = setTimeout(async () => {
+      inflight.current = true;
+      const result = await teamApi.save(teamId, {
+        boards: data.boards,
+        tasks: data.tasks,
+        deletedTaskIds: data.deletedTaskIds || [],
+      });
+      inflight.current = false;
+      if (!result.ok) {
+        setSyncState("error");
+        setTimeout(() => setRetryTick((n) => n + 1), 4000);
+        return;
+      }
+      if (version.current === sentVersion) {
+        dirty.current = false;
+        applyRemote(result.data.kanban);
+        setSyncState("saved");
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [data, teamId, applyRemote, retryTick]);
+
+  // Pick up what teammates changed.
+  useEffect(() => {
+    if (!teamId) return;
+    const timer = setInterval(async () => {
+      if (document.hidden || dirty.current || inflight.current) return;
+      const result = await teamApi.get(teamId);
+      if (!result.ok || dirty.current || inflight.current) return;
+      if (result.data.kanban.rev !== knownRev.current) applyRemote(result.data.kanban);
+      onDetail?.(result.data.team);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [teamId, applyRemote, onDetail]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -58,13 +143,13 @@ export const KanbanBoard = () => {
   };
 
   const switchBoard = (id: string) => {
-    setData((d) => ({ ...d, activeBoardId: id }));
+    setDataRaw((d) => ({ ...d, activeBoardId: id }));
     setFilters(emptyFilters);
     setSortMode("manual");
   };
 
-  const createNewBoard = (name: string, icon: string, color: string, template: string) => {
-    const nb = createBoard(name, icon, color, template);
+  const createNewBoard = (name: string, icon: string, color: string, template: string, kind: "project" | "product") => {
+    const nb = createBoard(name, icon, color, template, kind);
     setData((d) => ({ ...d, boards: [...d.boards, nb], activeBoardId: nb.id }));
     setShowNewBoard(false);
     setFilters(emptyFilters);
@@ -91,6 +176,11 @@ export const KanbanBoard = () => {
     [board]
   );
 
+  const allDoneColumnIds = useMemo(
+    () => new Set(data.boards.flatMap((b) => b.columns.filter((c) => c.isDoneColumn).map((c) => c.id))),
+    [data.boards]
+  );
+
   const boardTasks = useMemo(
     () => (board ? data.tasks.filter((t) => t.boardId === board.id) : []),
     [data.tasks, board]
@@ -100,7 +190,7 @@ export const KanbanBoard = () => {
 
   const overdueCount = useMemo(() => countOverdue(data), [data]);
 
-  const currentMemberId = filters.viewAsMemberId;
+  const currentMemberId = myId || filters.viewAsMemberId;
 
   const columnsSorted = useMemo(
     () => (board ? [...board.columns].sort((a, b) => a.order - b.order) : []),
@@ -121,7 +211,12 @@ export const KanbanBoard = () => {
   };
 
   const deleteTask = (taskId: string) => {
-    setData((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== taskId) }));
+    if (!isBoss) return;
+    setData((d) => ({
+      ...d,
+      tasks: d.tasks.filter((t) => t.id !== taskId),
+      deletedTaskIds: [...(d.deletedTaskIds || []), taskId],
+    }));
   };
 
   const addTask = (columnId: string, title: string) => {
@@ -198,7 +293,7 @@ export const KanbanBoard = () => {
 
   const exportCSV = () => {
     if (!board) return;
-    const csv = exportBoardCSV(board, data.tasks, data.members);
+    const csv = exportBoardCSV(board, data.tasks, members);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -221,10 +316,16 @@ export const KanbanBoard = () => {
               <LayoutGrid className="h-7 w-7 text-[hsl(199_100%_55%)]" />
             </div>
             <h3 className="font-semibold text-base gradient-text-mixed">No boards yet</h3>
-            <p className="text-sm text-[hsl(215_20%_45%)]">Create your first Kanban board to start managing tasks.</p>
-            <Button onClick={() => setShowNewBoard(true)} type="button" className="gap-1.5">
-              <Plus className="h-4 w-4" /> Create Board
-            </Button>
+            <p className="text-sm text-[hsl(215_20%_45%)]">
+              {isBoss
+                ? "Create your first project or product board to start managing tasks."
+                : "The boss has not added a project or product yet. It will show up here by itself."}
+            </p>
+            {isBoss && (
+              <Button onClick={() => setShowNewBoard(true)} type="button" className="gap-1.5">
+                <Plus className="h-4 w-4" /> Create Board
+              </Button>
+            )}
           </CardContent>
         </Card>
         <KanbanNewBoardDialog open={showNewBoard} onClose={() => setShowNewBoard(false)} onCreate={createNewBoard} />
@@ -243,17 +344,33 @@ export const KanbanBoard = () => {
               <ChevronDown className="h-4 w-4 opacity-50" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
-            {data.boards.map((b) => (
-              <DropdownMenuItem key={b.id} onClick={() => switchBoard(b.id)} className="gap-2">
-                <span>{b.icon}</span>
-                {b.name}
-                {b.id === board.id && <span className="ml-auto text-primary text-xs">●</span>}
+          <DropdownMenuContent align="start" className="w-64 max-h-[70vh] overflow-y-auto">
+            {(["project", "product"] as const).map((kind) => {
+              const group = data.boards.filter((b) => (b.kind || "project") === kind);
+              if (group.length === 0) return null;
+              return (
+                <div key={kind}>
+                  <p className="px-2 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {kind === "project" ? "Projects" : "Products"} · {group.length}
+                  </p>
+                  {group.map((b) => (
+                    <DropdownMenuItem key={b.id} onClick={() => switchBoard(b.id)} className="gap-2">
+                      <span>{b.icon}</span>
+                      <span className="truncate">{b.name}</span>
+                      {myId && (b.memberIds || []).includes(myId) && (
+                        <span className="rounded bg-primary/15 px-1 text-[10px] font-medium text-primary">you</span>
+                      )}
+                      {b.id === board.id && <span className="ml-auto text-primary text-xs">●</span>}
+                    </DropdownMenuItem>
+                  ))}
+                </div>
+              );
+            })}
+            {isBoss && (
+              <DropdownMenuItem onClick={() => setShowNewBoard(true)} className="gap-2 text-primary">
+                <Plus className="h-4 w-4" /> New board
               </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem onClick={() => setShowNewBoard(true)} className="gap-2 text-primary">
-              <Plus className="h-4 w-4" /> New board
-            </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -265,12 +382,25 @@ export const KanbanBoard = () => {
         )}
 
         <div className="flex items-center gap-1.5 ml-auto">
+          {team && (
+            <span
+              className="hidden items-center gap-1 text-[11px] text-muted-foreground sm:inline-flex"
+              data-testid="kanban-sync-state"
+            >
+              {syncState === "saving" && <Loader2 className="h-3 w-3 animate-spin" />}
+              {syncState === "saved" && <Cloud className="h-3 w-3" />}
+              {syncState === "error" && <CloudOff className="h-3 w-3 text-red-500" />}
+              {syncState === "saved" ? "Synced" : syncState === "saving" ? "Saving…" : "Retrying…"}
+            </span>
+          )}
           <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => setShowMembers(true)} type="button">
-            <Users className="h-3.5 w-3.5" /> Members
+            <Users className="h-3.5 w-3.5" /> {team ? `Team (${team.detail.members.length})` : "Members"}
           </Button>
-          <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => setShowBoardSettings(true)} type="button">
-            <Settings className="h-3.5 w-3.5" /> Settings
-          </Button>
+          {isBoss && (
+            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => setShowBoardSettings(true)} type="button">
+              <Settings className="h-3.5 w-3.5" /> Settings
+            </Button>
+          )}
           <Button variant="outline" size="icon" className="h-9 w-9" onClick={exportCSV} title="Export CSV" type="button">
             <Download className="h-3.5 w-3.5" />
           </Button>
@@ -279,7 +409,7 @@ export const KanbanBoard = () => {
 
       <KanbanFilterBar
         board={board}
-        members={data.members}
+        members={members}
         filters={filters}
         onFiltersChange={setFilters}
         sortMode={sortMode}
@@ -303,7 +433,7 @@ export const KanbanBoard = () => {
                 column={col}
                 board={board}
                 tasks={tasksByColumn.get(col.id) || []}
-                members={data.members}
+                members={members}
                 doneColumnIds={doneColumnIds}
                 onAddTask={addTask}
                 onOpenTask={setOpenTaskId}
@@ -322,13 +452,14 @@ export const KanbanBoard = () => {
                   updateBoard({ columns: remaining.map((c, i) => ({ ...c, order: i })) });
                 }}
                 onToggleDone={(id) => updateBoard({ columns: board.columns.map((c) => (c.id === id ? { ...c, isDoneColumn: !c.isDoneColumn } : c)) })}
+                readOnlyColumns={!isBoss}
               />
             ))}
           </div>
           <DragOverlay>
             {activeDragTask ? (
               <div className="rotate-2 opacity-90">
-                <KanbanCard task={activeDragTask} board={board} members={data.members} doneColumnIds={doneColumnIds} onClick={() => {}} />
+                <KanbanCard task={activeDragTask} board={board} members={members} doneColumnIds={doneColumnIds} onClick={() => {}} />
               </div>
             ) : null}
           </DragOverlay>
@@ -342,7 +473,7 @@ export const KanbanBoard = () => {
             sortDirection,
             Object.fromEntries(columnsSorted.map((c) => [c.id, c.order]))
           )}
-          members={data.members}
+          members={members}
           doneColumnIds={doneColumnIds}
           onOpenTask={setOpenTaskId}
         />
@@ -351,28 +482,44 @@ export const KanbanBoard = () => {
       <KanbanTaskDialog
         task={openTask}
         board={board}
-        members={data.members}
+        members={members}
         currentMemberId={currentMemberId}
         onClose={() => setOpenTaskId(null)}
         onUpdate={updateTask}
         onDelete={deleteTask}
+        canDelete={isBoss}
       />
 
-      <KanbanMembersDialog
-        open={showMembers}
-        onClose={() => setShowMembers(false)}
-        members={data.members}
-        tasks={data.tasks}
-        onChange={(members) => setData((d) => ({ ...d, members }))}
-      />
+      {team ? (
+        <KanbanTeamMembersDialog
+          open={showMembers}
+          onClose={() => setShowMembers(false)}
+          team={team.detail}
+          boards={data.boards}
+          tasks={data.tasks}
+          doneColumnIds={allDoneColumnIds}
+          onChanged={team.reload}
+        />
+      ) : (
+        <KanbanMembersDialog
+          open={showMembers}
+          onClose={() => setShowMembers(false)}
+          members={members}
+          tasks={data.tasks}
+          onChange={(next) => setData((d) => ({ ...d, members: next }))}
+        />
+      )}
 
-      <KanbanBoardSettingsDialog
-        open={showBoardSettings}
-        onClose={() => setShowBoardSettings(false)}
-        board={board}
-        onUpdate={updateBoard}
-        onDeleteBoard={deleteBoard}
-      />
+      {isBoss && (
+        <KanbanBoardSettingsDialog
+          open={showBoardSettings}
+          onClose={() => setShowBoardSettings(false)}
+          board={board}
+          onUpdate={updateBoard}
+          onDeleteBoard={deleteBoard}
+          teamMembers={team ? team.detail.members : undefined}
+        />
+      )}
 
       <KanbanNewBoardDialog open={showNewBoard} onClose={() => setShowNewBoard(false)} onCreate={createNewBoard} />
     </div>

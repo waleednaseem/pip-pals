@@ -1,6 +1,6 @@
 import { authHeaders } from "@/lib/session";
 
-const SKIP_KEYS = new Set(["business_ideas_openai_key", "pip-pals-theme", "pip-pals:sid"]);
+const SKIP_KEYS = new Set(["business_ideas_openai_key", "pip-pals-theme", "pip-pals:sid", "fx-daily-usd-rates"]);
 
 function skipKey(key: string) {
   // Studio keys (favorites/recent/activity/jobs/esign) now sync via app_state + APIs.

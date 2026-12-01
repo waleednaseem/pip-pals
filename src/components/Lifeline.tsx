@@ -11,7 +11,8 @@ import { FamilyManager } from "@/components/FamilyManager";
 import LifelineHQ from "@/components/LifelineHQ";
 import FamilyCalendarView from "@/components/FamilyCalendarView";
 import SubscriptionsManager from "@/components/SubscriptionsManager";
-import { PieChart as RechartsPie, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
+import { PieChart as RechartsPie, Pie, Cell, ResponsiveContainer, Legend, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
+import { familySpendSlices, yearlyProgressiveTax } from "@/utils/family";
 import jsPDF from "jspdf";
 import { LifelineData, Transaction, LifelineStats, ExternalCountryData, RecurringFreq } from "@/types/lifeline";
 import {
@@ -23,6 +24,7 @@ import {
   getExchangeRate,
   calculateTaxOwed,
   payTax,
+  recordMonthlyTax,
   saveLifelineData,
   updateLifelineSettings,
   downloadLifelineBackup,
@@ -266,7 +268,18 @@ export const Lifeline = ({}: LifelineProps) => {
       .reduce((sum, t) => sum + t.amount, 0);
     
     // Calculate tax on untaxed earnings using current bracket rate
-    const taxOwed = untaxedEarnings * (currentRate / 100);
+    const incomeForTax = Math.max(
+      projectedYearlyIncome,
+      (data.settings.monthlyIncome || 0) * 12,
+      totalEarnings,
+    );
+    const yearlyTax = yearlyProgressiveTax(countryKey, incomeForTax);
+    const monthlyTax = yearlyTax / 12;
+    const month = new Date().toISOString().slice(0, 7);
+    const taxPaidThisMonth = data.transactions
+      .filter((t) => t.type === "tax" && t.date.slice(0, 7) === month)
+      .reduce((sum, t) => sum + t.amount, 0);
+    const taxOwed = Math.max(0, monthlyTax - taxPaidThisMonth);
     
     return {
       totalEarnings,
@@ -278,6 +291,10 @@ export const Lifeline = ({}: LifelineProps) => {
       untaxedEarnings,
       taxedEarnings,
       taxOwed,
+      yearlyTax,
+      monthlyTax,
+      incomeForTax,
+      takeHome: Math.max(0, incomeForTax / 12 - monthlyTax),
     };
   }, [data, stats]);
 
@@ -337,6 +354,11 @@ export const Lifeline = ({}: LifelineProps) => {
 
     return distribution;
   }, [data, exchangeRate, externalRates]);
+
+  const familySpend = useMemo(
+    () => (data ? familySpendSlices(data.settings.currency) : { categories: [], people: [] }),
+    [data, hqRefresh],
+  );
 
   // Calculate earnings by country - show in main currency for comparison
   const earningsDistribution = useMemo(() => {
@@ -870,7 +892,11 @@ export const Lifeline = ({}: LifelineProps) => {
 
     setIsPaying(true);
     try {
-      await payTax(exchangeRate, liveTaxInfo.currentRate);
+      const recorded = recordMonthlyTax(liveTaxInfo.taxOwed, exchangeRate);
+      if (!recorded) {
+        toast({ title: "Already recorded", description: "This month's tax is already saved" });
+        return;
+      }
       loadData();
       
       const taxOwedUSD = liveTaxInfo.taxOwed / exchangeRate;
@@ -2280,7 +2306,7 @@ export const Lifeline = ({}: LifelineProps) => {
                         <TrendingUp className="h-4 w-4" />
                         Live Tax Status
                       </p>
-                      <p className="text-xs text-muted-foreground">Based on your actual earnings</p>
+                      <p className="text-xs text-muted-foreground">Progressive tax on yearly income</p>
                     </div>
                     <div className="text-right">
                       <p className="text-2xl font-bold text-primary">
@@ -2307,6 +2333,14 @@ export const Lifeline = ({}: LifelineProps) => {
                       <p className="text-xs text-muted-foreground">Untaxed Earnings</p>
                       <p className="text-sm font-semibold text-amber-600">{formatCurrency(liveTaxInfo.untaxedEarnings, data.settings.currency)}</p>
                     </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Yearly tax</p>
+                      <p className="text-sm font-semibold">{formatCurrency(liveTaxInfo.yearlyTax || 0, data.settings.currency)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Take-home / month</p>
+                      <p className="text-sm font-semibold text-emerald-600">{formatCurrency(liveTaxInfo.takeHome || 0, data.settings.currency)}</p>
+                    </div>
                   </div>
                   
                   {liveTaxInfo.currentBracket && (
@@ -2323,9 +2357,9 @@ export const Lifeline = ({}: LifelineProps) => {
                       <div>
                         <p className="text-sm text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-2">
                           <AlertCircle className="h-4 w-4" />
-                          Tax Due ({liveTaxInfo.currentRate}%)
+                          This month's tax
                         </p>
-                        <p className="text-xs text-muted-foreground">On untaxed earnings</p>
+                        <p className="text-xs text-muted-foreground">From the {liveTaxInfo.currentRate}% bracket, spread over the year</p>
                       </div>
                       <div className="text-right">
                         <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">
@@ -2343,7 +2377,7 @@ export const Lifeline = ({}: LifelineProps) => {
                       className="w-full"
                       variant="default"
                     >
-                      {isPaying ? "Processing..." : `Pay Tax (${formatCurrency(liveTaxInfo.taxOwed, data.settings.currency)})`}
+                      {isPaying ? "Processing..." : `Record tax (${formatCurrency(liveTaxInfo.taxOwed, data.settings.currency)})`}
                     </Button>
                   </div>
                 )}
@@ -2686,6 +2720,56 @@ export const Lifeline = ({}: LifelineProps) => {
               )}
             </CardContent>
           </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Where the money goes</CardTitle>
+                <p className="text-xs text-muted-foreground">Family support, fees, medicine, kits, games, and remittances</p>
+              </CardHeader>
+              <CardContent>
+                {familySpend.categories.length > 0 ? (
+                  <div className="h-[280px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <RechartsPie>
+                        <Pie data={familySpend.categories} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90}>
+                          {familySpend.categories.map((_, i) => (
+                            <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip formatter={(value: number) => formatCurrency(value, data.settings.currency)} />
+                        <Legend />
+                      </RechartsPie>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground text-center py-8">Add family costs to see the split</p>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Biggest costs</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {familySpend.people.length > 0 ? (
+                  <div className="h-[280px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={familySpend.people} layout="vertical" margin={{ left: 16, right: 8 }}>
+                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                        <XAxis type="number" hide />
+                        <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 11 }} />
+                        <Tooltip formatter={(value: number) => formatCurrency(value, data.settings.currency)} />
+                        <Bar dataKey="value" name="Cost" fill="#06b6d4" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground text-center py-8">No people costs yet</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
 
           {/* Summary Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

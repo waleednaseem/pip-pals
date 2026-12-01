@@ -24,6 +24,12 @@ export async function POST(req: Request) {
     if (!user || !passwordMatches(password, user.passwordHash)) {
       return json({ ok: false, error: "Email, username, or password is wrong." }, 401);
     }
+    if (user.emailVerified === false) {
+      return json(
+        { ok: false, needsVerification: true, email: user.email, error: "Confirm your email first. Check your inbox for the link." },
+        403
+      );
+    }
     const token = randomBytes(32).toString("hex");
     await db.collection("sessions").insertOne({
       token,

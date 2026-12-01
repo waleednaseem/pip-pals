@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import jsPDF from "jspdf";
+import { refreshDailyRates } from "@/utils/exchangeRates";
 
 const formatCurrency = (value: number, currency: string = "CAD") => {
   if (!isFinite(value)) return "-";
@@ -212,16 +213,13 @@ export default function CanadaFundCalculator() {
     const base = COUNTRY_TAX_CONFIG[selectedCountry].currency;
     const fetchExchangeRates = async () => {
       try {
-        const response = await fetch(`https://api.exchangerate-api.com/v4/latest/${base}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        if (data.rates) {
-          setFxRates({
-            AED: (data.rates.AED ?? 1).toFixed(4),
-            PKR: (data.rates.PKR ?? 1).toFixed(4),
-            USD: (data.rates.USD ?? 1).toFixed(4),
-          });
-        }
+        const pack = await refreshDailyRates();
+        const baseRate = pack.rates[base] || 1;
+        setFxRates({
+          AED: ((pack.rates.AED || 1) / baseRate).toFixed(4),
+          PKR: ((pack.rates.PKR || 1) / baseRate).toFixed(4),
+          USD: (1 / baseRate).toFixed(4),
+        });
       } catch (error) {
         console.error("Failed to fetch exchange rates:", error);
         toast({
@@ -284,6 +282,10 @@ export default function CanadaFundCalculator() {
 
   const monthlySavings = netMonthly - totalExpenses;
   const yearlySavings = monthlySavings * 12;
+  const savingsRate = netMonthly > 0 ? (monthlySavings / netMonthly) * 100 : 0;
+  const expenseShare = netMonthly > 0 ? (totalExpenses / netMonthly) * 100 : 0;
+  const emergencyFund = totalExpenses * 3;
+  const monthsToEmergency = monthlySavings > 0 && emergencyFund > 0 ? emergencyFund / monthlySavings : 0;
 
   // Currency conversions
   const yearlyAed = yearlySalary * toNum(fxRates.AED);
@@ -412,24 +414,48 @@ export default function CanadaFundCalculator() {
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Hero Header */}
-      <div className="text-center space-y-2 py-4">
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 mb-2">
-          <TrendingUp className="w-8 h-8 text-primary" />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border/60 pb-4">
+        <div className="space-y-1">
+          <h1 className="text-xl font-semibold tracking-tight">Financial Plan</h1>
+          <p className="text-sm text-muted-foreground">Take-home pay, monthly costs, and what you can save.</p>
         </div>
-        <h1 className="text-2xl font-bold bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
-          Financial Plan
-        </h1>
-        <p className="text-muted-foreground text-sm">Calculate your income, expenses & savings</p>
         <Button
           onClick={exportToPDF}
           variant="outline"
           size="sm"
-          className="mt-2 gap-2 border-amber-500/30 text-amber-600 hover:bg-amber-500/10"
+          className="w-fit gap-2"
         >
           <Download className="w-4 h-4" />
-          Export PDF Report
+          Export PDF
         </Button>
       </div>
+
+      {yearlySalary > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-lg border bg-card p-3">
+            <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Take-home</div>
+            <div className="mt-1 font-mono text-lg font-semibold text-emerald-500">{formatCurrency(netMonthly, countryConfig.currency)}</div>
+            <div className="text-[11px] text-muted-foreground">per month after tax</div>
+          </div>
+          <div className="rounded-lg border bg-card p-3">
+            <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Expenses</div>
+            <div className="mt-1 font-mono text-lg font-semibold">{formatCurrency(totalExpenses, countryConfig.currency)}</div>
+            <div className="text-[11px] text-muted-foreground">{expenseShare.toFixed(0)}% of take-home</div>
+          </div>
+          <div className="rounded-lg border bg-card p-3">
+            <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Left to save</div>
+            <div className={`mt-1 font-mono text-lg font-semibold ${monthlySavings >= 0 ? "text-emerald-500" : "text-destructive"}`}>{formatCurrency(monthlySavings, countryConfig.currency)}</div>
+            <div className="text-[11px] text-muted-foreground">{savingsRate.toFixed(0)}% savings rate</div>
+          </div>
+          <div className="rounded-lg border bg-card p-3">
+            <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Safety fund</div>
+            <div className="mt-1 font-mono text-lg font-semibold">{formatCurrency(emergencyFund, countryConfig.currency)}</div>
+            <div className="text-[11px] text-muted-foreground">
+              {monthsToEmergency > 0 ? `${monthsToEmergency.toFixed(1)} months to save 3 months of costs` : "3 months of current costs"}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Income Section */}
       <Card className="glass-card overflow-hidden">
@@ -461,7 +487,7 @@ export default function CanadaFundCalculator() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Amount (CAD)</Label>
+              <Label>Amount ({countryConfig.currency})</Label>
               <Input
                 type="number"
                 placeholder="Enter amount"
@@ -599,11 +625,11 @@ export default function CanadaFundCalculator() {
           <div className="grid grid-cols-2 gap-3 pt-2">
             <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20">
               <div className="text-xs text-muted-foreground mb-1">Effective Tax ({effectiveTaxRate.toFixed(1)}%)</div>
-              <div className="font-mono font-bold text-destructive">{formatCurrency(taxPerMonth)}</div>
+              <div className="font-mono font-bold text-destructive">{formatCurrency(taxPerMonth, countryConfig.currency)}</div>
             </div>
             <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
               <div className="text-xs text-muted-foreground mb-1">Net Monthly</div>
-              <div className="font-mono font-bold text-emerald-500">{formatCurrency(netMonthly)}</div>
+              <div className="font-mono font-bold text-emerald-500">{formatCurrency(netMonthly, countryConfig.currency)}</div>
             </div>
           </div>
         </CardContent>
@@ -715,7 +741,7 @@ export default function CanadaFundCalculator() {
 
           <div className="flex justify-between items-center pt-4 border-t border-border/50">
             <span className="font-medium">Total Expenses</span>
-            <span className="font-mono font-bold text-lg text-destructive">{formatCurrency(totalExpenses)}</span>
+            <span className="font-mono font-bold text-lg text-destructive">{formatCurrency(totalExpenses, countryConfig.currency)}</span>
           </div>
         </CardContent>
       </Card>
@@ -738,14 +764,35 @@ export default function CanadaFundCalculator() {
             <div className="p-4 rounded-lg bg-background/50 text-center">
               <div className="text-xs text-muted-foreground mb-1">Monthly Savings</div>
               <div className={`font-mono font-bold text-xl ${monthlySavings >= 0 ? 'text-emerald-500' : 'text-destructive'}`}>
-                {formatCurrency(monthlySavings)}
+                {formatCurrency(monthlySavings, countryConfig.currency)}
               </div>
             </div>
             <div className="p-4 rounded-lg bg-background/50 text-center">
               <div className="text-xs text-muted-foreground mb-1">Yearly Savings</div>
               <div className={`font-mono font-bold text-xl ${yearlySavings >= 0 ? 'text-emerald-500' : 'text-destructive'}`}>
-                {formatCurrency(yearlySavings)}
+                {formatCurrency(yearlySavings, countryConfig.currency)}
               </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div className="rounded-lg border border-border/60 px-3 py-2">
+              <div className="text-xs text-muted-foreground">Savings rate</div>
+              <div className="font-medium">{netMonthly > 0 ? `${savingsRate.toFixed(1)}%` : "—"}</div>
+              <p className="text-[11px] text-muted-foreground mt-1">20% or more of take-home is a solid target.</p>
+            </div>
+            <div className="rounded-lg border border-border/60 px-3 py-2">
+              <div className="text-xs text-muted-foreground">Costs vs take-home</div>
+              <div className="font-medium">{netMonthly > 0 ? `${expenseShare.toFixed(1)}%` : "—"}</div>
+              <p className="text-[11px] text-muted-foreground mt-1">Keep needs under about 50% when you can.</p>
+            </div>
+            <div className="rounded-lg border border-border/60 px-3 py-2">
+              <div className="text-xs text-muted-foreground">3-month safety fund</div>
+              <div className="font-medium">{formatCurrency(emergencyFund, countryConfig.currency)}</div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                {monthsToEmergency > 0
+                  ? `About ${monthsToEmergency.toFixed(1)} months at this savings pace.`
+                  : "Covers rent, food, and bills if income stops."}
+              </p>
             </div>
           </div>
         </CardContent>

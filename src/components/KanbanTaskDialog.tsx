@@ -25,12 +25,14 @@ interface KanbanTaskDialogProps {
   onClose: () => void;
   onUpdate: (taskId: string, updater: (t: KanbanTask) => KanbanTask) => void;
   onDelete: (taskId: string) => void;
+  /** False for team members who are not the boss. */
+  canDelete?: boolean;
 }
 
 const touch = (t: KanbanTask): KanbanTask => ({ ...t, updatedAt: new Date().toISOString() });
 
 export const KanbanTaskDialog = ({
-  task, board, members, currentMemberId, onClose, onUpdate, onDelete,
+  task, board, members, currentMemberId, onClose, onUpdate, onDelete, canDelete = true,
 }: KanbanTaskDialogProps) => {
   const [subtaskInput, setSubtaskInput] = useState("");
   const [commentInput, setCommentInput] = useState("");
@@ -280,7 +282,7 @@ export const KanbanTaskDialog = ({
                 </Popover>
               </div>
 
-              <Button
+              {canDelete && <Button
                 variant="outline"
                 className="w-full text-red-500 hover:text-red-600"
                 onClick={() => {
@@ -292,7 +294,7 @@ export const KanbanTaskDialog = ({
                 type="button"
               >
                 <Trash2 className="h-4 w-4 mr-1" /> Delete task
-              </Button>
+              </Button>}
             </TabsContent>
 
             <TabsContent value="subtasks" className="mt-0 space-y-2">

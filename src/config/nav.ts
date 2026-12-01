@@ -16,7 +16,6 @@ import {
   Receipt,
   Scale,
   Sigma,
-  Split,
   Target,
   TrendingUp,
   Users,
@@ -62,8 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { value: "converter", label: "Currency Converter", icon: ArrowLeftRight },
       { value: "lifeline", label: "Lifeline", icon: HeartPulse },
       { value: "tax", label: "Tax History", icon: Receipt },
-      { value: "group-expenses", label: "Group Expenses", icon: Users },
-      { value: "expense-divider", label: "Expense Divider", icon: Split },
+      { value: "group-expenses", label: "Split Bills", icon: Users },
     ],
   },
   {
