@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { tabContent } from "@/lib/animations";
@@ -500,6 +500,13 @@ interface ExpenseHistoryEntry {
   pending: number;
 }
 
+function submitOnEnter(e: KeyboardEvent, submit: () => void) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submit();
+  }
+}
+
 const SalaryCalculator = () => {
   const { toast } = useToast();
   const [salary, setSalary] = useState<number>(0);
@@ -516,6 +523,7 @@ const SalaryCalculator = () => {
   const [addingSubFor, setAddingSubFor] = useState<string | null>(null);
   const [newSubName, setNewSubName] = useState<string>("");
   const [newSubAmount, setNewSubAmount] = useState<string>("");
+  const subNameInputRef = useRef<HTMLInputElement>(null);
   
   // Receivables (money others owe you)
   const [receivables, setReceivables] = useState<Receivable[]>([]);
@@ -1029,8 +1037,15 @@ const SalaryCalculator = () => {
 
     setNewSubName("");
     setNewSubAmount("");
-    setAddingSubFor(null);
+    setAddingSubFor(parentId);
+    requestAnimationFrame(() => subNameInputRef.current?.focus());
   };
+
+  useEffect(() => {
+    if (!addingSubFor) return;
+    const frame = requestAnimationFrame(() => subNameInputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [addingSubFor]);
 
   // Remove any node by id (sub at any depth)
   const removeNode = (id: string) => {
@@ -1681,15 +1696,17 @@ const SalaryCalculator = () => {
             <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => submitOnEnter(e, addExpense)}
               placeholder="Expense name (e.g., Groceries)"
             />
             <Input
               type="number"
               value={newAmount}
               onChange={(e) => setNewAmount(e.target.value)}
+              onKeyDown={(e) => submitOnEnter(e, addExpense)}
               placeholder="Amount (0 for sub-expenses)"
             />
-            <Button onClick={addExpense}>Add</Button>
+            <Button type="button" onClick={addExpense}>Add</Button>
           </div>
         )}
 
@@ -1792,6 +1809,7 @@ const SalaryCalculator = () => {
                         onUpdateAmount={updateNodeAmount}
                         onTogglePaid={togglePaid}
                         onToggleHidden={toggleHidden}
+                        subNameInputRef={subNameInputRef}
                       />
                     ))}
 
@@ -1799,9 +1817,11 @@ const SalaryCalculator = () => {
                       addingSubFor === e.id ? (
                         <div className="flex flex-col sm:flex-row gap-2 mt-2">
                           <Input
+                            ref={subNameInputRef}
                             className="h-9 text-sm flex-1 min-w-0"
                             value={newSubName}
                             onChange={(ev) => setNewSubName(ev.target.value)}
+                            onKeyDown={(ev) => submitOnEnter(ev, () => addSubExpense(e.id))}
                             placeholder="Item name"
                           />
                           <div className="flex gap-2">
@@ -1810,9 +1830,10 @@ const SalaryCalculator = () => {
                               type="number"
                               value={newSubAmount}
                               onChange={(ev) => setNewSubAmount(ev.target.value)}
+                              onKeyDown={(ev) => submitOnEnter(ev, () => addSubExpense(e.id))}
                               placeholder="Amount (- ok)"
                             />
-                            <Button size="sm" className="h-9" onClick={() => addSubExpense(e.id)}>Add</Button>
+                            <Button type="button" size="sm" className="h-9" onClick={() => addSubExpense(e.id)}>Add</Button>
                             <Button size="sm" className="h-9" variant="ghost" onClick={() => setAddingSubFor(null)}>Cancel</Button>
                           </div>
                         </div>
@@ -1893,12 +1914,14 @@ const SalaryCalculator = () => {
                 <Input
                   value={newReceivableName}
                   onChange={(e) => setNewReceivableName(e.target.value)}
+                  onKeyDown={(e) => submitOnEnter(e, addReceivable)}
                   placeholder="Person name"
                 />
                 <Input
                   type="number"
                   value={newReceivableAmount}
                   onChange={(e) => setNewReceivableAmount(e.target.value)}
+                  onKeyDown={(e) => submitOnEnter(e, addReceivable)}
                   placeholder="Amount"
                   className="sm:w-32"
                 />
@@ -1926,7 +1949,7 @@ const SalaryCalculator = () => {
                 </ToggleGroup>
               </div>
               <div className="flex gap-2">
-                <Button onClick={addReceivable}>Add</Button>
+                <Button type="button" onClick={addReceivable}>Add</Button>
                 <Button
                   variant="ghost"
                   onClick={() => {
@@ -2074,9 +2097,7 @@ const SalaryCalculator = () => {
                             onChange={(e) => setNewPaymentAmount(e.target.value)}
                             placeholder={`Amount (max ${pending.toLocaleString()})`}
                             autoFocus
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") addReceivablePayment(r.id);
-                            }}
+                            onKeyDown={(e) => submitOnEnter(e, () => addReceivablePayment(r.id))}
                           />
                           <div className="flex gap-2">
                             <Button size="sm" className="h-8" onClick={() => addReceivablePayment(r.id)}>
@@ -2234,6 +2255,7 @@ interface SubExpenseRowProps {
   onUpdateAmount: (id: string, amount: number) => void;
   onTogglePaid: (id: string) => void;
   onToggleHidden: (id: string) => void;
+  subNameInputRef: RefObject<HTMLInputElement | null>;
 }
 
 const SubExpenseRow = ({
@@ -2250,6 +2272,7 @@ const SubExpenseRow = ({
   onUpdateAmount,
   onTogglePaid,
   onToggleHidden,
+  subNameInputRef,
 }: SubExpenseRowProps) => {
   const hasChildren = node.subExpenses.length > 0;
   const isPlus = !hasChildren && node.amount > 0;
@@ -2350,6 +2373,7 @@ const SubExpenseRow = ({
               onUpdateAmount={onUpdateAmount}
               onTogglePaid={onTogglePaid}
               onToggleHidden={onToggleHidden}
+              subNameInputRef={subNameInputRef}
             />
           ))}
         </div>
@@ -2360,9 +2384,11 @@ const SubExpenseRow = ({
           {addingSubFor === node.id ? (
             <div className="flex flex-col sm:flex-row gap-2">
               <Input
+                ref={subNameInputRef}
                 className="h-8 text-sm flex-1 min-w-0"
                 value={newSubName}
                 onChange={(ev) => setNewSubName(ev.target.value)}
+                onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
                 placeholder="Item name"
               />
               <div className="flex gap-2">
@@ -2371,9 +2397,10 @@ const SubExpenseRow = ({
                   type="number"
                   value={newSubAmount}
                   onChange={(ev) => setNewSubAmount(ev.target.value)}
+                  onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
                   placeholder="Amount (- ok)"
                 />
-                <Button size="sm" className="h-8" onClick={() => onAddSub(node.id)}>Add</Button>
+                <Button type="button" size="sm" className="h-8" onClick={() => onAddSub(node.id)}>Add</Button>
                 <Button size="sm" className="h-8" variant="ghost" onClick={() => setAddingSubFor(null)}>Cancel</Button>
               </div>
             </div>
