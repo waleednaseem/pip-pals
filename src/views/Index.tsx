@@ -933,13 +933,11 @@ const SalaryCalculator = () => {
   };
 
   // Recompute totals bottom-up: a node with sub-expenses takes the sum of its subs
-  const recomputeSub = (s: SubExpense, parentHidden = false): SubExpense => {
-    const effHidden = s.hidden || parentHidden;
+  const recomputeSub = (s: SubExpense): SubExpense => {
     if (s.subExpenses && s.subExpenses.length > 0) {
-      const subs = s.subExpenses.map((c) => recomputeSub(c, effHidden));
-      const total = effHidden
-        ? 0
-        : subs.reduce((sum, x) => sum + (x.hidden ? 0 : x.amount), 0);
+      const subs = s.subExpenses.map(recomputeSub);
+      // Roll-up for display — hiding only affects totals via hidden flags, not stored amounts.
+      const total = subs.reduce((sum, x) => sum + x.amount, 0);
       return { ...s, subExpenses: subs, amount: total };
     }
     return s;
@@ -947,7 +945,7 @@ const SalaryCalculator = () => {
 
   const recomputeExpense = (e: ExpenseItem): ExpenseItem => {
     if (e.allowSubExpenses && e.subExpenses.length > 0) {
-      const subs = e.subExpenses.map((c) => recomputeSub(c, e.hidden));
+      const subs = e.subExpenses.map(recomputeSub);
       const total = subs.reduce((sum, x) => sum + (x.hidden ? 0 : x.amount), 0);
       return { ...e, subExpenses: subs, amount: total };
     }
