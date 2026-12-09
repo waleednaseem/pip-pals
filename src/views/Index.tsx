@@ -426,6 +426,21 @@ const receivableReceivedInMonth = (r: Receivable, key: string): number => {
     .reduce((sum, p) => sum + p.amount, 0);
 };
 
+/** All leaf amounts in the subtree (hidden rows still count — for ghosted group display). */
+const fullSubTreeAmount = (s: SubExpense): number => {
+  if (s.subExpenses.length > 0) {
+    return s.subExpenses.reduce((sum, c) => sum + fullSubTreeAmount(c), 0);
+  }
+  return s.amount;
+};
+
+const fullExpenseTreeAmount = (e: ExpenseItem): number => {
+  if (e.allowSubExpenses && e.subExpenses.length > 0) {
+    return e.subExpenses.reduce((sum, s) => sum + fullSubTreeAmount(s), 0);
+  }
+  return e.amount;
+};
+
 const unpaidForSub = (s: SubExpense, parentHidden = false): number => {
   if (s.hidden || parentHidden) return 0;
   if (s.subExpenses.length > 0) {
@@ -936,8 +951,7 @@ const SalaryCalculator = () => {
   const recomputeSub = (s: SubExpense): SubExpense => {
     if (s.subExpenses && s.subExpenses.length > 0) {
       const subs = s.subExpenses.map(recomputeSub);
-      // Roll-up for display — hiding only affects totals via hidden flags, not stored amounts.
-      const total = subs.reduce((sum, x) => sum + x.amount, 0);
+      const total = subs.reduce((sum, x) => sum + (x.hidden ? 0 : x.amount), 0);
       return { ...s, subExpenses: subs, amount: total };
     }
     return s;
@@ -1781,7 +1795,9 @@ const SalaryCalculator = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="text-xs text-muted-foreground">{Math.round(pct(e.amount, e.hidden))}%</div>
                   {hasSubs ? (
-                    <div className="font-semibold text-sm">{e.amount.toLocaleString()}</div>
+                    <div className="font-semibold text-sm">
+                      {(e.hidden ? fullExpenseTreeAmount(e) : e.amount).toLocaleString()}
+                    </div>
                   ) : (
                     <Input
                       type="number"
@@ -2284,6 +2300,7 @@ const SubExpenseRow = ({
   subNameInputRef,
 }: SubExpenseRowProps) => {
   const effectiveHidden = Boolean(ancestorHidden || node.hidden);
+  const groupDisplayAmount = effectiveHidden ? fullSubTreeAmount(node) : node.amount;
   const hasChildren = node.subExpenses.length > 0;
   const isPlus = !hasChildren && node.amount > 0;
   const stillToPay = unpaidForSub(node, ancestorHidden);
@@ -2348,7 +2365,9 @@ const SubExpenseRow = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {hasChildren ? (
-            <span className="font-medium text-sm w-20 text-right">{node.amount.toLocaleString()}</span>
+            <span className="font-medium text-sm w-20 text-right">
+              {groupDisplayAmount.toLocaleString()}
+            </span>
           ) : (
             <Input
               type="number"
