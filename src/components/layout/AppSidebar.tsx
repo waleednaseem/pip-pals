@@ -17,6 +17,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PlanPalsLogo } from "@/components/layout/PlanPalsLogo";
 import { getVisibleNavGroups } from "@/config/nav";
 import { isAppOwner } from "@/lib/access";
 
@@ -42,13 +43,7 @@ export const AppSidebar = ({ activeTab, hasPair, onNavigate }: AppSidebarProps) 
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader className="border-b border-sidebar-border">
         <div className="flex items-center gap-2.5 px-1 py-1">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-accent text-[11px] font-bold text-primary-foreground">
-            PP
-          </div>
-          <div className="min-w-0 group-data-[collapsible=icon]:hidden">
-            <p className="truncate text-sm font-semibold leading-tight">Pip Pals</p>
-            <p className="truncate text-[10px] text-muted-foreground">Financial dashboard</p>
-          </div>
+          <PlanPalsLogo collapsed={state === "collapsed"} />
         </div>
       </SidebarHeader>
 

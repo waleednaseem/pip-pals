@@ -3,11 +3,16 @@ import { Providers } from "./providers";
 import "../index.css";
 
 export const metadata: Metadata = {
-  title: "Daily Planning — Plan, Track & Manage Your Finances",
+  title: "PlanPals — Plan Smart. Manage Together.",
   description:
-    "Daily Planning helps you organize expenses, track income, plan trades and manage your family & group finances.",
+    "PlanPals helps you organize expenses, split bills, track finances, and manage work with your team.",
   icons: {
-    icon: "/favicon.svg",
+    icon: [
+      { url: "/favicon.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/favicon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: { url: "/brand/favicon-192.png", sizes: "180x180", type: "image/png" },
+    shortcut: "/favicon.png",
   },
 };
 
