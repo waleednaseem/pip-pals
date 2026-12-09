@@ -3,8 +3,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Users, Plus, Trash2, Receipt, ArrowRightLeft, Copy, RotateCcw } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Users, Plus, Trash2, Receipt, ArrowRightLeft, Copy, RotateCcw, ArrowRight } from "lucide-react";
 import { simplifyDebts, uid } from "@/utils/family";
 import { useToast } from "@/hooks/use-toast";
 
@@ -24,6 +26,8 @@ interface SavedState {
 
 const fmt = (n: number, c: string) => `${c} ${n.toFixed(2)}`;
 const pct = (part: number, total: number) => (total > 0 ? ((part / total) * 100).toFixed(1) : "0");
+
+type QuickStep = "friends" | "bill" | "result";
 
 const loadState = (): SavedState => {
   try {
@@ -51,6 +55,7 @@ export const ExpenseDivider = () => {
   const [totalBill, setTotalBill] = useState(saved.totalBill);
   const [friends, setFriends] = useState<Friend[]>(saved.friends);
   const [nameInput, setNameInput] = useState("");
+  const [step, setStep] = useState<QuickStep>("friends");
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ currency, totalBill, friends }));
@@ -208,23 +213,46 @@ export const ExpenseDivider = () => {
     toast({ title: "Copied!", description: "Full summary copied to clipboard." });
   };
 
-  return (
-    <div className="space-y-4 max-w-lg mx-auto">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-primary" />
-            Expense Divider
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Add friends → total bill → who paid how much → full split + transfer lines.
-          </p>
-        </CardHeader>
-      </Card>
+  const canBill = friends.length >= 2;
+  const canResult = result !== null;
 
+  return (
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-4">
+      <Tabs value={step} onValueChange={(v) => setStep(v as QuickStep)} className="w-full min-w-0">
+        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 p-1">
+          <TabsTrigger value="friends" className="flex flex-col gap-1 py-2 data-[state=active]:shadow-sm">
+            <span className="text-sm font-semibold">Friends</span>
+            <Badge variant="secondary" className="h-auto px-1.5 py-0 text-[9px] font-normal">
+              Who joins
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger
+            value="bill"
+            disabled={!canBill}
+            className="flex flex-col gap-1 py-2 data-[state=active]:shadow-sm"
+          >
+            <span className="text-sm font-semibold">Bill</span>
+            <Badge variant="secondary" className="h-auto px-1.5 py-0 text-[9px] font-normal">
+              Total & paid
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger
+            value="result"
+            disabled={!canResult}
+            className="flex flex-col gap-1 py-2 data-[state=active]:shadow-sm"
+          >
+            <span className="text-sm font-semibold">Result</span>
+            <Badge variant="secondary" className="h-auto px-1.5 py-0 text-[9px] font-normal">
+              Transfers
+            </Badge>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="friends" className="mx-auto mt-4 w-full max-w-lg focus-visible:outline-none">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">1. Add Friends</CardTitle>
+          <CardTitle className="text-sm">Add friends</CardTitle>
+          <p className="text-xs text-muted-foreground">At least 2 names, then open the Bill tab.</p>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex gap-2">
@@ -256,15 +284,22 @@ export const ExpenseDivider = () => {
               ))}
             </div>
           )}
+          {friends.length >= 2 && (
+            <Button type="button" className="w-full" size="sm" onClick={() => setStep("bill")}>
+              Next: enter bill
+            </Button>
+          )}
           {friends.length < 2 && (
             <p className="text-xs text-muted-foreground">At least 2 friends needed.</p>
           )}
         </CardContent>
       </Card>
+        </TabsContent>
 
+        <TabsContent value="bill" className="mx-auto mt-4 w-full max-w-lg space-y-4 focus-visible:outline-none">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">2. Total Bill</CardTitle>
+          <CardTitle className="text-sm">Total bill</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-3 gap-2">
@@ -294,10 +329,10 @@ export const ExpenseDivider = () => {
         </CardContent>
       </Card>
 
-      {friends.length >= 2 && parseFloat(totalBill) > 0 && (
+      {friends.length >= 2 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">3. Who Paid How Much?</CardTitle>
+            <CardTitle className="text-sm">Who paid how much?</CardTitle>
             <p className="text-xs text-muted-foreground">
               Leave 0 for anyone who has not paid yet.
             </p>
@@ -330,25 +365,37 @@ export const ExpenseDivider = () => {
         </Card>
       )}
 
-      {result && (
-        <>
-          <Card className="border-primary/30">
+      {parseFloat(totalBill) > 0 && (
+        <Button type="button" className="w-full" size="sm" onClick={() => setStep("result")} disabled={!canResult}>
+          View split result
+        </Button>
+      )}
+        </TabsContent>
+
+        <TabsContent value="result" className="mt-4 w-full min-w-0 focus-visible:outline-none">
+      {result ? (
+        <div className="space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-muted-foreground">Split summary & transfers</p>
+            <div className="flex gap-1">
+              <Button size="sm" variant="outline" onClick={copySummary} type="button">
+                <Copy className="h-3 w-3 mr-1" />
+                Copy
+              </Button>
+              <Button size="sm" variant="ghost" onClick={reset} type="button">
+                <RotateCcw className="h-3 w-3 mr-1" />
+                Reset
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          <Card className="border-primary/30 min-w-0 h-full">
             <CardHeader className="pb-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Receipt className="h-4 w-4 text-primary" />
-                  Split Result
-                </CardTitle>
-                <div className="flex gap-1">
-                  <Button size="sm" variant="outline" onClick={copySummary} type="button">
-                    <Copy className="h-3 w-3 mr-1" />
-                    Copy
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={reset} type="button">
-                    <RotateCcw className="h-3 w-3" />
-                  </Button>
-                </div>
-              </div>
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Receipt className="h-4 w-4 text-primary" />
+                Split Result
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-center">
@@ -367,36 +414,68 @@ export const ExpenseDivider = () => {
                 )}
               </div>
 
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>Bill covered</span>
+                  <span>{pct(result.totalPaid, result.total)}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{
+                      width: `${Math.min(100, result.total > 0 ? (result.totalPaid / result.total) * 100 : 0)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
               <div className="space-y-2">
-                {result.rows.map((r) => (
-                  <div key={r.id} className="p-2 rounded border border-border/50 text-sm space-y-0.5">
-                    <div className="font-medium">{r.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      Paid {fmt(r.paid, currency)} ({pct(r.paid, result.total)}%) · Share{" "}
-                      {fmt(r.share, currency)}
-                    </div>
-                    <div
-                      className={`text-xs font-semibold ${
-                        r.balance > 0.01
-                          ? "text-emerald-600"
+                {result.rows.map((r) => {
+                  const shareProgress =
+                    r.share > 0 ? Math.min(100, Math.round((r.paid / r.share) * 100)) : 0;
+                  return (
+                  <div
+                    key={r.id}
+                    className="space-y-2 rounded-lg border border-border/50 bg-muted/20 p-2.5 text-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium">{r.name}</span>
+                      <span
+                        className={`shrink-0 text-xs font-semibold ${
+                          r.balance > 0.01
+                            ? "text-emerald-600"
+                            : r.balance < -0.01
+                              ? "text-red-500"
+                              : "text-muted-foreground"
+                        }`}
+                      >
+                        {r.balance > 0.01
+                          ? `+${fmt(r.balance, currency)}`
                           : r.balance < -0.01
-                            ? "text-red-500"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {r.balance > 0.01
-                        ? `Gets back ${fmt(r.balance, currency)}`
-                        : r.balance < -0.01
-                          ? `Owes ${fmt(-r.balance, currency)}`
-                          : "Settled ✓"}
+                            ? `-${fmt(-r.balance, currency)}`
+                            : "Settled"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-muted-foreground">
+                      <span>Paid {fmt(r.paid, currency)}</span>
+                      <span>Share {fmt(r.share, currency)}</span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          shareProgress >= 100 ? "bg-emerald-500" : "bg-primary/70"
+                        }`}
+                        style={{ width: `${shareProgress}%` }}
+                      />
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0 h-full">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm flex items-center gap-2">
                 <ArrowRightLeft className="h-4 w-4 text-primary" />
@@ -412,10 +491,12 @@ export const ExpenseDivider = () => {
                 result.transfers.map((t, i) => (
                   <div
                     key={i}
-                    className="p-3 rounded-lg bg-blue-500/5 border border-blue-500/20 text-sm"
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-500/20 bg-blue-500/5 p-3 text-sm"
                   >
-                    <strong>{t.from}</strong> pays <strong>{t.to}</strong>{" "}
-                    <span className="font-bold text-primary">{fmt(t.amount, currency)}</span>
+                    <span className="font-semibold">{t.from}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="font-semibold">{t.to}</span>
+                    <span className="ml-auto font-bold text-primary">{fmt(t.amount, currency)}</span>
                   </div>
                 ))
               )}
@@ -436,18 +517,19 @@ export const ExpenseDivider = () => {
                   ))}
                 </div>
               )}
-
-              <div className="mt-3 p-3 rounded bg-muted/30 text-xs space-y-1 font-mono leading-relaxed whitespace-pre-wrap">
-                {result.lines.map((line, i) => (
-                  <div key={i} className={line === "" ? "h-2" : ""}>
-                    {line}
-                  </div>
-                ))}
-              </div>
             </CardContent>
           </Card>
-        </>
+          </div>
+        </div>
+      ) : (
+        <Card className="border-dashed">
+          <CardContent className="py-8 text-center text-sm text-muted-foreground">
+            Add at least 2 friends and a bill amount in the Bill tab.
+          </CardContent>
+        </Card>
       )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 };

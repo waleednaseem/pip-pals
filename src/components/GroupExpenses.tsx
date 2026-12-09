@@ -51,10 +51,26 @@ const RedDot = () => (
   <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-background" />
 );
 
+type MainSplitTab = "quick" | "groups";
+
+const SplitBillsHeader = () => (
+  <Card className="border-primary/20 bg-gradient-to-br from-primary/5 to-transparent">
+    <CardHeader className="pb-3">
+      <CardTitle className="flex items-center gap-2 text-lg">
+        <SplitSquareHorizontal className="h-5 w-5 text-primary" />
+        Split Bills
+      </CardTitle>
+      <p className="text-sm text-muted-foreground">
+        Quick one-time split or saved groups with friends — settle anytime.
+      </p>
+    </CardHeader>
+  </Card>
+);
+
 export const GroupExpenses = () => {
   const [data, setData] = useState<GroupExpensesData>(() => getGroupData());
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [mode, setMode] = useState<"quick" | "groups">("quick");
+  const [mainTab, setMainTab] = useState<MainSplitTab>("quick");
   const { toast } = useToast();
 
   useEffect(() => {
@@ -74,51 +90,73 @@ export const GroupExpenses = () => {
   };
 
   const active = data.groups.find((g) => g.id === activeId);
+  const tabValue: MainSplitTab = active ? "groups" : mainTab;
 
-  const switcher = (
-    <div className="grid grid-cols-2 gap-2">
-      <button
-        type="button"
-        onClick={() => { setMode("quick"); setActiveId(null); }}
-        className={`rounded-xl border p-3 text-left ${mode === "quick" && !active ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"}`}
-      >
-        <div className="text-sm font-semibold">Quick split</div>
-        <div className="text-xs text-muted-foreground">One bill, split it now</div>
-      </button>
-      <button
-        type="button"
-        onClick={() => setMode("groups")}
-        className={`rounded-xl border p-3 text-left ${mode === "groups" || active ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"}`}
-      >
-        <div className="text-sm font-semibold">Saved groups</div>
-        <div className="text-xs text-muted-foreground">Keep friends and settle later</div>
-      </button>
-    </div>
-  );
+  const onMainTabChange = (value: string) => {
+    const next = value as MainSplitTab;
+    setMainTab(next);
+    if (next === "quick") setActiveId(null);
+  };
 
-  if (active) {
-    return (
-      <div className="space-y-4">
-        {switcher}
-        <GroupDetail
-          group={active}
-          onBack={() => setActiveId(null)}
-          onUpdate={(patch) => updateGroup(active.id, patch)}
-          onRemove={() => removeGroup(active.id)}
-          toast={toast}
-        />
-      </div>
-    );
-  }
+  const openGroup = (id: string) => {
+    setActiveId(id);
+    setMainTab("groups");
+  };
 
   return (
-    <div className="space-y-4">
-      {switcher}
-      {mode === "quick" ? (
-        <ExpenseDivider />
-      ) : (
-        <GroupsList data={data} setData={setData} onOpen={setActiveId} onRemove={removeGroup} />
-      )}
+    <div className="space-y-4 min-w-0 max-w-full [contain:inline-size]">
+      <SplitBillsHeader />
+      <Tabs value={tabValue} onValueChange={onMainTabChange} className="w-full">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1">
+          <TabsTrigger
+            value="quick"
+            className="flex flex-col items-center gap-1 py-2.5 px-2 data-[state=active]:shadow-sm"
+          >
+            <span className="flex items-center gap-1.5 text-sm font-semibold">
+              <Receipt className="h-4 w-4 shrink-0" />
+              Quick split
+            </span>
+            <Badge variant="secondary" className="h-auto px-1.5 py-0 text-[10px] font-normal">
+              One bill · split now
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger
+            value="groups"
+            className="flex flex-col items-center gap-1 py-2.5 px-2 data-[state=active]:shadow-sm"
+          >
+            <span className="flex items-center gap-1.5 text-sm font-semibold">
+              <Users className="h-4 w-4 shrink-0" />
+              Saved groups
+            </span>
+            <Badge variant="secondary" className="h-auto px-1.5 py-0 text-[10px] font-normal">
+              Friends · settle later
+            </Badge>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="quick" className="mt-4 focus-visible:outline-none">
+          <ExpenseDivider />
+        </TabsContent>
+
+        <TabsContent value="groups" className="mt-4 focus-visible:outline-none">
+          {active ? (
+            <GroupDetail
+              group={active}
+              onBack={() => setActiveId(null)}
+              onUpdate={(patch) => updateGroup(active.id, patch)}
+              onRemove={() => removeGroup(active.id)}
+              toast={toast}
+            />
+          ) : (
+            <GroupsList
+              data={data}
+              setData={setData}
+              onOpen={openGroup}
+              onRemove={removeGroup}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 };
@@ -169,36 +207,30 @@ const GroupsList = ({
   };
 
   return (
-    <div className="space-y-4 max-w-2xl mx-auto">
-      <Card className="border-primary/20 bg-gradient-to-br from-primary/5 to-transparent">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <Users className="h-5 w-5 text-primary" />
-            Group Expenses
-          </CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Split bills with friends in 3 steps: add friends → enter who paid → settle.
-          </p>
-        </CardHeader>
+    <div className="space-y-4 max-w-2xl mx-auto w-full">
         {data.groups.length === 0 && (
-          <CardContent className="pt-0">
+          <Card className="border-dashed">
+            <CardContent className="pt-4">
             <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
               <div className="rounded-lg border border-border/50 bg-background/60 p-3">
-                <div className="font-semibold text-foreground mb-1">1. Friends</div>
+                <Badge variant="outline" className="mb-1 text-[10px]">Step 1</Badge>
+                <div className="font-semibold text-foreground mb-1">Friends</div>
                 Create a group and add names
               </div>
               <div className="rounded-lg border border-border/50 bg-background/60 p-3">
-                <div className="font-semibold text-foreground mb-1">2. Split</div>
+                <Badge variant="outline" className="mb-1 text-[10px]">Step 2</Badge>
+                <div className="font-semibold text-foreground mb-1">Split</div>
                 Type what each friend paid
               </div>
               <div className="rounded-lg border border-border/50 bg-background/60 p-3">
-                <div className="font-semibold text-foreground mb-1">3. Settle</div>
+                <Badge variant="outline" className="mb-1 text-[10px]">Step 3</Badge>
+                <div className="font-semibold text-foreground mb-1">Settle</div>
                 See who pays whom — Mark Paid
               </div>
             </div>
-          </CardContent>
+            </CardContent>
+          </Card>
         )}
-      </Card>
 
       {!showCreate && (
         <Button onClick={() => setShowCreate(true)} className="w-full bg-emerald-600 hover:bg-emerald-700">
@@ -491,15 +523,23 @@ const GroupDetail = ({
     value,
     icon: Icon,
     label,
+    tag,
   }: {
     value: InnerTab;
     icon: React.ComponentType<{ className?: string }>;
     label: string;
+    tag: string;
   }) => (
-    <TabsTrigger value={value} className="relative flex-1 gap-1 text-xs sm:text-sm data-[state=active]:shadow-sm">
-      <Icon className="h-3.5 w-3.5" />
-      <span className="hidden xs:inline sm:inline">{label}</span>
-      {value !== "split" && unread[value] && <RedDot />}
+    <TabsTrigger
+      value={value}
+      className="relative flex h-auto flex-1 flex-col gap-0.5 py-2 text-xs sm:text-sm data-[state=active]:shadow-sm"
+    >
+      <span className="flex items-center justify-center gap-1 font-semibold">
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        {label}
+        {value !== "split" && unread[value] && <RedDot />}
+      </span>
+      <span className="text-[9px] font-normal leading-tight text-muted-foreground">{tag}</span>
     </TabsTrigger>
   );
 
@@ -525,11 +565,11 @@ const GroupDetail = ({
       </div>
 
       <Tabs value={tab} onValueChange={visitTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-4 h-11">
-          <TabLabel value="split" icon={SplitSquareHorizontal} label="Split" />
-          <TabLabel value="settle" icon={HandCoins} label="Settle" />
-          <TabLabel value="history" icon={History} label="History" />
-          <TabLabel value="friends" icon={UserPlus} label="Friends" />
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
+          <TabLabel value="split" icon={SplitSquareHorizontal} label="Split" tag="Add expenses" />
+          <TabLabel value="settle" icon={HandCoins} label="Settle" tag="Who pays whom" />
+          <TabLabel value="history" icon={History} label="History" tag="Past payments" />
+          <TabLabel value="friends" icon={UserPlus} label="Friends" tag="Group members" />
         </TabsList>
 
         {/* SPLIT */}
