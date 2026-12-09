@@ -426,10 +426,11 @@ const receivableReceivedInMonth = (r: Receivable, key: string): number => {
     .reduce((sum, p) => sum + p.amount, 0);
 };
 
-const unpaidForSub = (s: SubExpense): number => {
-  if (s.hidden) return 0;
+const unpaidForSub = (s: SubExpense, parentHidden = false): number => {
+  if (s.hidden || parentHidden) return 0;
   if (s.subExpenses.length > 0) {
-    return s.subExpenses.reduce((sum, c) => sum + unpaidForSub(c), 0);
+    const groupHidden = s.hidden || parentHidden;
+    return s.subExpenses.reduce((sum, c) => sum + unpaidForSub(c, groupHidden), 0);
   }
   if (s.amount > 0 && !s.paid) return s.amount;
   return 0;
@@ -438,7 +439,7 @@ const unpaidForSub = (s: SubExpense): number => {
 const unpaidForExpense = (e: ExpenseItem): number => {
   if (e.hidden) return 0;
   if (e.allowSubExpenses && e.subExpenses.length > 0) {
-    return e.subExpenses.reduce((sum, s) => sum + unpaidForSub(s), 0);
+    return e.subExpenses.reduce((sum, s) => sum + unpaidForSub(s, e.hidden), 0);
   }
   if (e.amount > 0 && !e.paid) return e.amount;
   return 0;
@@ -747,12 +748,16 @@ const SalaryCalculator = () => {
   // Paid/Unpaid breakdown — only counts plus (>0) leaf items.
   // For nodes with sub-expenses, recurse into children (parent paid flag is ignored).
   // Negative items (refunds/credits) are excluded from both buckets.
-  const sumPaidUnpaidSub = (s: SubExpense): { paid: number; unpaid: number } => {
-    if (s.hidden) return { paid: 0, unpaid: 0 };
+  const sumPaidUnpaidSub = (
+    s: SubExpense,
+    parentHidden = false,
+  ): { paid: number; unpaid: number } => {
+    if (s.hidden || parentHidden) return { paid: 0, unpaid: 0 };
     if (s.subExpenses.length > 0) {
+      const groupHidden = s.hidden || parentHidden;
       return s.subExpenses.reduce(
         (acc, c) => {
-          const r = sumPaidUnpaidSub(c);
+          const r = sumPaidUnpaidSub(c, groupHidden);
           return { paid: acc.paid + r.paid, unpaid: acc.unpaid + r.unpaid };
         },
         { paid: 0, unpaid: 0 },
@@ -770,7 +775,7 @@ const SalaryCalculator = () => {
       if (e.allowSubExpenses && e.subExpenses.length > 0) {
         const r = e.subExpenses.reduce(
           (a, c) => {
-            const x = sumPaidUnpaidSub(c);
+            const x = sumPaidUnpaidSub(c, e.hidden);
             return { paid: a.paid + x.paid, unpaid: a.unpaid + x.unpaid };
           },
           { paid: 0, unpaid: 0 },
@@ -928,10 +933,13 @@ const SalaryCalculator = () => {
   };
 
   // Recompute totals bottom-up: a node with sub-expenses takes the sum of its subs
-  const recomputeSub = (s: SubExpense): SubExpense => {
+  const recomputeSub = (s: SubExpense, parentHidden = false): SubExpense => {
+    const effHidden = s.hidden || parentHidden;
     if (s.subExpenses && s.subExpenses.length > 0) {
-      const subs = s.subExpenses.map(recomputeSub);
-      const total = subs.reduce((sum, x) => sum + (x.hidden ? 0 : x.amount), 0);
+      const subs = s.subExpenses.map((c) => recomputeSub(c, effHidden));
+      const total = effHidden
+        ? 0
+        : subs.reduce((sum, x) => sum + (x.hidden ? 0 : x.amount), 0);
       return { ...s, subExpenses: subs, amount: total };
     }
     return s;
@@ -939,7 +947,7 @@ const SalaryCalculator = () => {
 
   const recomputeExpense = (e: ExpenseItem): ExpenseItem => {
     if (e.allowSubExpenses && e.subExpenses.length > 0) {
-      const subs = e.subExpenses.map(recomputeSub);
+      const subs = e.subExpenses.map((c) => recomputeSub(c, e.hidden));
       const total = subs.reduce((sum, x) => sum + (x.hidden ? 0 : x.amount), 0);
       return { ...e, subExpenses: subs, amount: total };
     }
@@ -1798,6 +1806,7 @@ const SalaryCalculator = () => {
                         key={sub.id}
                         node={sub}
                         depth={1}
+                        ancestorHidden={Boolean(e.hidden)}
                         addingSubFor={addingSubFor}
                         setAddingSubFor={setAddingSubFor}
                         newSubName={newSubName}
@@ -2244,6 +2253,7 @@ const SalaryCalculator = () => {
 interface SubExpenseRowProps {
   node: SubExpense;
   depth: number;
+  ancestorHidden?: boolean;
   addingSubFor: string | null;
   setAddingSubFor: (id: string | null) => void;
   newSubName: string;
@@ -2261,6 +2271,7 @@ interface SubExpenseRowProps {
 const SubExpenseRow = ({
   node,
   depth,
+  ancestorHidden = false,
   addingSubFor,
   setAddingSubFor,
   newSubName,
@@ -2274,9 +2285,10 @@ const SubExpenseRow = ({
   onToggleHidden,
   subNameInputRef,
 }: SubExpenseRowProps) => {
+  const effectiveHidden = Boolean(ancestorHidden || node.hidden);
   const hasChildren = node.subExpenses.length > 0;
   const isPlus = !hasChildren && node.amount > 0;
-  const stillToPay = unpaidForSub(node);
+  const stillToPay = unpaidForSub(node, ancestorHidden);
 
   // Sub can have nested children only if its own amount is 0 (acts as a group)
   const canHaveChildren = node.amount === 0 || hasChildren;
@@ -2285,12 +2297,12 @@ const SubExpenseRow = ({
     <div className="space-y-2">
       <div
         className={`flex items-start justify-between text-sm p-2 rounded gap-2 transition-colors ${
-          node.hidden ? "opacity-40 grayscale border-dashed border border-border/30" : ""
+          effectiveHidden ? "opacity-40 grayscale border-dashed border border-border/30" : ""
         } ${
-          isPlus ? "cursor-pointer hover:bg-muted/50 bg-muted/30" : "bg-muted/30"
-        } ${node.paid && isPlus ? "bg-emerald-500/10 ring-1 ring-emerald-500/30" : ""}`}
+          isPlus && !effectiveHidden ? "cursor-pointer hover:bg-muted/50 bg-muted/30" : "bg-muted/30"
+        } ${node.paid && isPlus && !effectiveHidden ? "bg-emerald-500/10 ring-1 ring-emerald-500/30" : ""}`}
         onClick={(ev) => {
-          if (!isPlus) return;
+          if (!isPlus || effectiveHidden) return;
           const target = ev.target as HTMLElement;
           if (target.closest("input,button,a")) return;
           onTogglePaid(node.id);
@@ -2301,10 +2313,10 @@ const SubExpenseRow = ({
             variant="ghost"
             size="icon"
             className="h-5 w-5 shrink-0 text-muted-foreground"
-            title={node.hidden ? "Include in calculations" : "Hide from calculations"}
+            title={effectiveHidden ? "Include in calculations" : "Hide from calculations"}
             onClick={(ev) => { ev.stopPropagation(); onToggleHidden(node.id); }}
           >
-            {node.hidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+            {effectiveHidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
           </Button>
           {isPlus && (
             <span
@@ -2319,7 +2331,11 @@ const SubExpenseRow = ({
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <span className={`text-sm break-words block ${node.paid && isPlus ? "line-through text-muted-foreground" : ""}`}>
+            <span
+              className={`text-sm break-words block ${
+                effectiveHidden ? "text-muted-foreground" : ""
+              } ${node.paid && isPlus && !effectiveHidden ? "line-through text-muted-foreground" : ""}`}
+            >
               {node.name}
             </span>
             {hasChildren && stillToPay > 0 && (
@@ -2327,7 +2343,7 @@ const SubExpenseRow = ({
                 Still to pay {stillToPay.toLocaleString()}
               </span>
             )}
-            {hasChildren && stillToPay === 0 && !node.hidden && (
+            {hasChildren && stillToPay === 0 && !effectiveHidden && (
               <span className="text-[11px] font-medium text-emerald-500">Paid</span>
             )}
           </div>
@@ -2341,6 +2357,7 @@ const SubExpenseRow = ({
               value={node.amount === 0 ? "" : node.amount}
               onChange={(ev) => onUpdateAmount(node.id, parseFloat(ev.target.value) || 0)}
               onClick={(ev) => ev.stopPropagation()}
+              disabled={effectiveHidden}
               className="w-20 h-7 text-right text-sm"
             />
           )}
@@ -2362,6 +2379,7 @@ const SubExpenseRow = ({
               key={child.id}
               node={child}
               depth={depth + 1}
+              ancestorHidden={effectiveHidden}
               addingSubFor={addingSubFor}
               setAddingSubFor={setAddingSubFor}
               newSubName={newSubName}
@@ -2379,7 +2397,7 @@ const SubExpenseRow = ({
         </div>
       )}
 
-      {canHaveChildren && (
+      {canHaveChildren && !effectiveHidden && (
         <div className="pl-4">
           {addingSubFor === node.id ? (
             <div className="flex flex-col sm:flex-row gap-2">
