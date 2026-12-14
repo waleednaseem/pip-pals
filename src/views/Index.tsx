@@ -46,7 +46,35 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash, Download, History, Clock, X, Save, FileText, FileDown, RotateCcw, PlusCircle, Eye, EyeOff, Wallet, ChevronDown, Check, Landmark, HandCoins, CalendarDays, Copy, Sparkles } from "lucide-react";
+import {
+  Plus,
+  Trash,
+  Download,
+  History,
+  Clock,
+  X,
+  Save,
+  FileText,
+  FileDown,
+  RotateCcw,
+  PlusCircle,
+  Eye,
+  EyeOff,
+  Wallet,
+  ChevronDown,
+  Check,
+  Landmark,
+  HandCoins,
+  CalendarDays,
+  Copy,
+  Sparkles,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  CalendarClock,
+  Flag,
+} from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from "jspdf";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -374,6 +402,7 @@ interface ReceivablePayment {
 
 type ReceivableOrigin = "existing" | "balance";
 type ReceivableDirection = "in" | "out";
+type ReceivablePriority = "urgent" | "high" | "normal" | "low";
 
 interface Receivable {
   id: string;
@@ -385,7 +414,75 @@ interface Receivable {
   /** existing = already ongoing. balance = move cash with this balance now. */
   origin?: ReceivableOrigin;
   payments?: ReceivablePayment[];
+  priority?: ReceivablePriority;
+  /** ISO date YYYY-MM-DD — when you plan to receive or pay the rest */
+  dueDate?: string;
 }
+
+const PRIORITY_RANK: Record<ReceivablePriority, number> = {
+  urgent: 0,
+  high: 1,
+  normal: 2,
+  low: 3,
+};
+
+const normalizePriority = (p?: ReceivablePriority): ReceivablePriority => p ?? "normal";
+
+const priorityLabel = (p: ReceivablePriority) => {
+  switch (p) {
+    case "urgent":
+      return "Urgent";
+    case "high":
+      return "High";
+    case "normal":
+      return "Normal";
+    case "low":
+      return "Low";
+  }
+};
+
+const priorityBadgeClass = (p: ReceivablePriority) => {
+  switch (p) {
+    case "urgent":
+      return "border-red-500/40 bg-red-500/15 text-red-400";
+    case "high":
+      return "border-orange-500/40 bg-orange-500/15 text-orange-300";
+    case "low":
+      return "border-border bg-muted/60 text-muted-foreground";
+    default:
+      return "border-blue-500/30 bg-blue-500/10 text-blue-300";
+  }
+};
+
+const dueDateStatus = (dueDate?: string) => {
+  if (!dueDate) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(`${dueDate}T12:00:00`);
+  const diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
+  if (diffDays < 0) {
+    return { text: `${Math.abs(diffDays)}d overdue`, overdue: true, className: "text-red-400" };
+  }
+  if (diffDays === 0) return { text: "Due today", overdue: false, className: "text-amber-400" };
+  if (diffDays <= 7) {
+    return { text: `Due in ${diffDays}d`, overdue: false, className: "text-amber-300" };
+  }
+  return {
+    text: due.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }),
+    overdue: false,
+    className: "text-muted-foreground",
+  };
+};
+
+const sortReceivablesByUrgency = (list: Receivable[]) =>
+  [...list].sort((a, b) => {
+    const pa = PRIORITY_RANK[normalizePriority(a.priority)];
+    const pb = PRIORITY_RANK[normalizePriority(b.priority)];
+    if (pa !== pb) return pa - pb;
+    const da = a.dueDate ? new Date(`${a.dueDate}T12:00:00`).getTime() : Number.MAX_SAFE_INTEGER;
+    const db = b.dueDate ? new Date(`${b.dueDate}T12:00:00`).getTime() : Number.MAX_SAFE_INTEGER;
+    return da - db;
+  });
 
 const receivablePaid = (r: Receivable): number => {
   const payments = r.payments ?? [];
@@ -548,6 +645,8 @@ const SalaryCalculator = () => {
   const [newReceivableAmount, setNewReceivableAmount] = useState<string>("");
   const [newReceivableOrigin, setNewReceivableOrigin] = useState<ReceivableOrigin | "">("");
   const [newReceivableDirection, setNewReceivableDirection] = useState<ReceivableDirection | "">("");
+  const [newReceivablePriority, setNewReceivablePriority] = useState<ReceivablePriority>("normal");
+  const [newReceivableDueDate, setNewReceivableDueDate] = useState("");
   const [openReceivableId, setOpenReceivableId] = useState<string | null>(null);
   const [payingReceivableId, setPayingReceivableId] = useState<string | null>(null);
   const [newPaymentAmount, setNewPaymentAmount] = useState<string>("");
@@ -848,12 +947,16 @@ const SalaryCalculator = () => {
         direction: newReceivableDirection,
         origin: newReceivableOrigin,
         payments: [],
+        priority: newReceivablePriority,
+        dueDate: newReceivableDueDate.trim() || undefined,
       },
     ]);
     setNewReceivableName("");
     setNewReceivableAmount("");
     setNewReceivableOrigin("");
     setNewReceivableDirection("");
+    setNewReceivablePriority("normal");
+    setNewReceivableDueDate("");
     setAddingReceivable(false);
     setOpenReceivableId(id);
     setPayingReceivableId(id);
@@ -863,6 +966,13 @@ const SalaryCalculator = () => {
     setReceivables((prev) => prev.filter((r) => r.id !== id));
     if (openReceivableId === id) setOpenReceivableId(null);
     if (payingReceivableId === id) setPayingReceivableId(null);
+  };
+
+  const patchReceivable = (
+    id: string,
+    patch: Partial<Pick<Receivable, "priority" | "dueDate">>,
+  ) => {
+    setReceivables((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   };
 
   const addReceivablePayment = (id: string) => {
@@ -1903,7 +2013,10 @@ const SalaryCalculator = () => {
                 }}
                 className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-left transition-colors hover:bg-amber-500/10"
               >
-                <div className="text-base font-semibold text-amber-200">Add · I Borrowed</div>
+                <h4 className="flex items-center gap-2 text-base font-semibold text-amber-200">
+                  <ArrowDownLeft className="h-5 w-5 shrink-0 text-amber-400" aria-hidden />
+                  Add · I Borrowed
+                </h4>
                 <div className="mt-1 text-xs text-muted-foreground">I took money from someone</div>
               </button>
               <button
@@ -1917,7 +2030,10 @@ const SalaryCalculator = () => {
                 }}
                 className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-left transition-colors hover:bg-emerald-500/10"
               >
-                <div className="text-base font-semibold text-emerald-200">Add · To Collect</div>
+                <h4 className="flex items-center gap-2 text-base font-semibold text-emerald-200">
+                  <ArrowUpRight className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden />
+                  Add · To Collect
+                </h4>
                 <div className="mt-1 text-xs text-muted-foreground">They took money from me</div>
               </button>
             </div>
@@ -1971,6 +2087,32 @@ const SalaryCalculator = () => {
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">Priority</p>
+                  <select
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm"
+                    value={newReceivablePriority}
+                    onChange={(e) => setNewReceivablePriority(e.target.value as ReceivablePriority)}
+                  >
+                    <option value="urgent">Urgent — need it ASAP</option>
+                    <option value="high">High</option>
+                    <option value="normal">Normal</option>
+                    <option value="low">Low — can wait</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    {newReceivableDirection === "out" ? "Pay back by" : "Collect by"} (optional)
+                  </p>
+                  <Input
+                    type="date"
+                    value={newReceivableDueDate}
+                    onChange={(e) => setNewReceivableDueDate(e.target.value)}
+                  />
+                </div>
+              </div>
               <div className="flex gap-2">
                 <Button type="button" onClick={addReceivable}>Add</Button>
                 <Button
@@ -1979,6 +2121,8 @@ const SalaryCalculator = () => {
                     setAddingReceivable(false);
                     setNewReceivableOrigin("");
                     setNewReceivableDirection("");
+                    setNewReceivablePriority("normal");
+                    setNewReceivableDueDate("");
                   }}
                 >
                   Cancel
@@ -1993,18 +2137,22 @@ const SalaryCalculator = () => {
             </p>
           ) : (
             <div className="space-y-2">
-              {receivables.map((r) => {
+              {sortReceivablesByUrgency(receivables).map((r) => {
                 const paid = receivablePaid(r);
                 const pending = receivablePending(r);
                 const fullyReceived = pending <= 0;
                 const isOpen = openReceivableId === r.id;
+                const priority = normalizePriority(r.priority);
+                const due = dueDateStatus(r.dueDate);
                 return (
                 <div
                   key={r.id}
                   className={`rounded-md border p-2 space-y-2 transition-colors ${
                     fullyReceived
                       ? "bg-emerald-500/5 border-emerald-500/30"
-                      : "hover:bg-muted/40"
+                      : due?.overdue
+                        ? "border-red-500/40 bg-red-500/5 hover:bg-red-500/10"
+                        : "hover:bg-muted/40"
                   }`}
                 >
                   <div
@@ -2033,12 +2181,23 @@ const SalaryCalculator = () => {
                         }`}
                       />
                       <span
-                        className={`text-sm break-words min-w-0 flex-1 ${
+                        className={`text-sm break-words min-w-0 ${
                           fullyReceived ? "line-through text-muted-foreground" : ""
                         }`}
                       >
                         {r.name}
                       </span>
+                      {!fullyReceived && (
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded border px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wide ${priorityBadgeClass(priority)}`}
+                        >
+                          {priority === "urgent" && <Flag className="h-2.5 w-2.5" aria-hidden />}
+                          {priorityLabel(priority)}
+                        </span>
+                      )}
+                      {!fullyReceived && due && (
+                        <span className={`shrink-0 text-[10px] ${due.className}`}>{due.text}</span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className={`text-sm font-medium ${fullyReceived ? "text-emerald-500" : ""}`}>
@@ -2059,6 +2218,40 @@ const SalaryCalculator = () => {
                   <>
                   <div className="pl-6 text-[11px] text-muted-foreground">
                     {decisionLabel(r)}
+                  </div>
+
+                  <div
+                    className="grid grid-cols-1 gap-2 pl-6 sm:grid-cols-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="space-y-1">
+                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Priority</p>
+                      <select
+                        className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                        value={priority}
+                        onChange={(e) =>
+                          patchReceivable(r.id, { priority: e.target.value as ReceivablePriority })
+                        }
+                      >
+                        <option value="urgent">Urgent</option>
+                        <option value="high">High</option>
+                        <option value="normal">Normal</option>
+                        <option value="low">Low</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        {theyOweMe(r) ? "Collect by" : "Pay by"}
+                      </p>
+                      <Input
+                        type="date"
+                        className="h-8 text-xs"
+                        value={r.dueDate ?? ""}
+                        onChange={(e) =>
+                          patchReceivable(r.id, { dueDate: e.target.value || undefined })
+                        }
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-1 text-center pl-6">
@@ -2173,12 +2366,18 @@ const SalaryCalculator = () => {
 
             </div>
             <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border/50 bg-background pt-3">
-              <div className="text-center">
-                <div className="text-[10px] text-emerald-300 uppercase tracking-wide">To receive</div>
+              <div className="flex flex-col items-center gap-0.5 text-center">
+                <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">
+                  <ArrowDownToLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  To receive
+                </div>
                 <div className="text-sm font-medium text-emerald-200">{pendingToReceive.toLocaleString()}</div>
               </div>
-              <div className="text-center">
-                <div className="text-[10px] text-amber-300 uppercase tracking-wide">To pay</div>
+              <div className="flex flex-col items-center gap-0.5 text-center">
+                <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-amber-300">
+                  <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  To pay
+                </div>
                 <div className="text-sm font-medium text-amber-200">{pendingToPay.toLocaleString()}</div>
               </div>
             </div>
