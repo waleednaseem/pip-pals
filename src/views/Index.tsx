@@ -581,6 +581,22 @@ const unpaidForExpense = (e: ExpenseItem): number => {
 /** Wallet left after marking the given unpaid chunk as paid (other unpaid items unchanged). */
 const leftAfterPaying = (available: number, unpaidChunk: number) => available - unpaidChunk;
 
+const EXPENSE_CARD_TINTS: Record<string, string> = {
+  "bg-emerald-500":
+    "bg-emerald-500/[0.03] border-border/80 border-l-2 border-l-emerald-500/35",
+  "bg-sky-500": "bg-sky-500/[0.03] border-border/80 border-l-2 border-l-sky-500/35",
+  "bg-amber-500": "bg-amber-500/[0.035] border-border/80 border-l-2 border-l-amber-500/35",
+  "bg-fuchsia-500":
+    "bg-fuchsia-500/[0.03] border-border/80 border-l-2 border-l-fuchsia-500/35",
+  "bg-rose-500": "bg-rose-500/[0.03] border-border/80 border-l-2 border-l-rose-500/35",
+  "bg-indigo-500": "bg-indigo-500/[0.03] border-border/80 border-l-2 border-l-indigo-500/35",
+  "bg-lime-500": "bg-lime-500/[0.035] border-border/80 border-l-2 border-l-lime-500/35",
+  "bg-cyan-500": "bg-cyan-500/[0.03] border-border/80 border-l-2 border-l-cyan-500/35",
+};
+
+const expenseCardTint = (colorClass: string) =>
+  EXPENSE_CARD_TINTS[colorClass] ?? "bg-muted/10 border-border border-l-2 border-l-muted-foreground/20";
+
 const sumPaidUnpaidSub = (
   s: SubExpense,
   parentHidden = false,
@@ -707,6 +723,9 @@ const SalaryCalculator = () => {
   const [newSubName, setNewSubName] = useState<string>("");
   const [newSubAmount, setNewSubAmount] = useState<string>("");
   const subNameInputRef = useRef<HTMLInputElement>(null);
+  const addExpenseFormRef = useRef<HTMLDivElement>(null);
+  const newExpenseNameRef = useRef<HTMLInputElement>(null);
+  const scrollToAddFormPending = useRef(false);
   
   // Receivables (money others owe you)
   const [receivables, setReceivables] = useState<Receivable[]>([]);
@@ -1250,6 +1269,16 @@ const SalaryCalculator = () => {
     const frame = requestAnimationFrame(() => subNameInputRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [addingSubFor]);
+
+  useEffect(() => {
+    if (!adding || !scrollToAddFormPending.current) return;
+    scrollToAddFormPending.current = false;
+    const timer = window.setTimeout(() => {
+      addExpenseFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      newExpenseNameRef.current?.focus({ preventScroll: true });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [adding]);
 
   // Remove any node by id (sub at any depth)
   const removeNode = (id: string) => {
@@ -2028,8 +2057,12 @@ const SalaryCalculator = () => {
         </div>
 
         {adding && (
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div
+            ref={addExpenseFormRef}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 scroll-mt-24"
+          >
             <Input
+              ref={newExpenseNameRef}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               onKeyDown={(e) => submitOnEnter(e, addExpense)}
@@ -2056,10 +2089,12 @@ const SalaryCalculator = () => {
             <div
               key={e.id}
               className={`rounded-md border p-3 space-y-3 transition-colors ${
-                e.hidden ? "opacity-40 grayscale border-dashed border-border/30" : ""
+                e.hidden
+                  ? "opacity-40 grayscale border-dashed border-border/30"
+                  : expenseCardTint(e.color)
               } ${
-                isPlus ? "cursor-pointer hover:bg-muted/40" : ""
-              } ${e.paid && isPlus ? "bg-emerald-500/5 border-emerald-500/30" : ""}`}
+                isPlus && !e.hidden ? "cursor-pointer hover:brightness-[1.03]" : ""
+              } ${e.paid && isPlus && !e.hidden ? "!bg-emerald-500/10 !border-emerald-500/35" : ""}`}
               onClick={(ev) => {
                 if (!isPlus) return;
                 // ignore clicks on inputs/buttons
@@ -2614,7 +2649,12 @@ const SalaryCalculator = () => {
     )}
 
     <Button
-      onClick={() => setAdding((v) => !v)}
+      onClick={() => {
+        setAdding((open) => {
+          if (!open) scrollToAddFormPending.current = true;
+          return !open;
+        });
+      }}
       className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-lg bg-emerald-600 hover:bg-emerald-700 text-white border-0 p-0 z-50"
       aria-label="Add Expense"
     >
