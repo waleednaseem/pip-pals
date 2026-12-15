@@ -53,7 +53,6 @@ import {
   History,
   Clock,
   X,
-  Save,
   FileText,
   FileDown,
   RotateCcw,
@@ -722,6 +721,13 @@ const SalaryCalculator = () => {
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [viewingEntry, setViewingEntry] = useState<ExpenseHistoryEntry | null>(null);
   const expenseHydrated = useRef(false);
+  const expenseSnapshotRef = useRef<ExpenseData>({
+    salary: 0,
+    moneySource: "bank",
+    monthKey: toMonthKey(),
+    expenses: [],
+    receivables: [],
+  });
 
   // Load from localStorage on mount
   useEffect(() => {
@@ -752,12 +758,28 @@ const SalaryCalculator = () => {
     expenseHydrated.current = true;
   }, []);
 
-  // Save to localStorage whenever salary, source, month, expenses or receivables change (after initial load)
-  useEffect(() => {
+  const persistExpenseDraft = () => {
     if (!expenseHydrated.current) return;
-    const data: ExpenseData = { salary, moneySource, monthKey, expenses, receivables };
-    localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(expenseSnapshotRef.current));
+  };
+
+  // Live auto-save on every change (no manual save button)
+  useEffect(() => {
+    expenseSnapshotRef.current = { salary, moneySource, monthKey, expenses, receivables };
+    persistExpenseDraft();
   }, [salary, moneySource, monthKey, expenses, receivables]);
+
+  useEffect(() => {
+    const flushOnHide = () => {
+      if (document.visibilityState === "hidden") persistExpenseDraft();
+    };
+    window.addEventListener("beforeunload", persistExpenseDraft);
+    document.addEventListener("visibilitychange", flushOnHide);
+    return () => {
+      window.removeEventListener("beforeunload", persistExpenseDraft);
+      document.removeEventListener("visibilitychange", flushOnHide);
+    };
+  }, []);
 
   // Clear all data
   const clearAllData = () => {
@@ -811,28 +833,12 @@ const SalaryCalculator = () => {
       pending: Math.max(0, totalReceivable - received),
     };
 
-    const newHistory = [entry, ...history];
-    setHistory(newHistory);
-    localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(newHistory));
-    return entry;
-  };
-
-  // Save to history
-  const saveToHistory = () => {
-    const entry = pushHistoryEntry();
-    if (!entry) {
-      toast({
-        title: "Nothing to save",
-        description: "Add some expenses or receivables first",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    toast({
-      title: "Saved to history",
-      description: `Expense report for ${entry.date}`,
+    setHistory((prev) => {
+      const newHistory = [entry, ...prev];
+      localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(newHistory));
+      return newHistory;
     });
+    return entry;
   };
 
   const startNewMonth = (mode: "keep" | "fresh") => {
@@ -1711,7 +1717,7 @@ const SalaryCalculator = () => {
             
             {history.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">
-                No history yet. Click the save button to add entries.
+                No closed months yet. Finish a month with Month end to archive it here.
               </p>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -1822,16 +1828,6 @@ const SalaryCalculator = () => {
                   className="flex-1 max-w-[200px]"
                 />
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
-                  <Button
-                    variant="ghost"
-                    onClick={saveToHistory}
-                    className="h-9 w-9 p-0 border-0 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
-                    size="sm"
-                    title="Save"
-                    aria-label="Save"
-                  >
-                    <Save className="h-4 w-4" />
-                  </Button>
                   <Button
                     variant="ghost"
                     onClick={() => setShowHistory(!showHistory)}
