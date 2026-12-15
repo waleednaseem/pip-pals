@@ -806,13 +806,20 @@ const SalaryCalculator = () => {
   }, [history, user]);
 
   useEffect(() => {
-    const flushOnHide = () => {
-      if (document.visibilityState === "hidden") persistExpenseDraft();
+    const flushLocal = () => {
+      if (!expenseHydrated.current) return;
+      writeExpenseLocal(
+        EXPENSE_STORAGE_KEY,
+        JSON.stringify(expenseSnapshotRef.current),
+      );
     };
-    window.addEventListener("beforeunload", persistExpenseDraft);
+    const flushOnHide = () => {
+      if (document.visibilityState === "hidden") flushLocal();
+    };
+    window.addEventListener("beforeunload", flushLocal);
     document.addEventListener("visibilitychange", flushOnHide);
     return () => {
-      window.removeEventListener("beforeunload", persistExpenseDraft);
+      window.removeEventListener("beforeunload", flushLocal);
       document.removeEventListener("visibilitychange", flushOnHide);
     };
   }, []);
