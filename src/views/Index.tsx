@@ -557,6 +557,9 @@ const unpaidForExpense = (e: ExpenseItem): number => {
   return 0;
 };
 
+/** Wallet left after marking the given unpaid chunk as paid (other unpaid items unchanged). */
+const leftAfterPaying = (available: number, unpaidChunk: number) => available - unpaidChunk;
+
 const toMonthKey = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
@@ -913,6 +916,7 @@ const SalaryCalculator = () => {
   const receivableEffect = receivables.reduce((sum, r) => sum + receivableBankEffect(r), 0);
   const available = salary - cashUsed + receivableEffect;
   const remaining = Math.max(0, available);
+  const leftAfterAllPaid = leftAfterPaying(available, unpaidTotal);
 
   const trackedTotal = paidTotal + unpaidTotal;
   const paidPct = trackedTotal > 0 ? (paidTotal / trackedTotal) * 100 : 0;
@@ -1785,11 +1789,28 @@ const SalaryCalculator = () => {
               </span>
             </div>
             {unpaidTotal > 0 && (
-              <div className="flex items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1">
-                <span className="text-sm font-medium text-amber-600 dark:text-amber-300">Still to pay</span>
-                <span className="font-semibold text-amber-600 dark:text-amber-200">
-                  {unpaidTotal.toLocaleString()}
-                </span>
+              <div className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-amber-600 dark:text-amber-300">Still to pay</span>
+                  <span className="font-semibold text-amber-600 dark:text-amber-200">
+                    {unpaidTotal.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-amber-500/20 pt-1">
+                  <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">After pay</span>
+                  <span
+                    className={`font-semibold ${
+                      leftAfterAllPaid >= 0 ? "text-emerald-600 dark:text-emerald-300" : "text-red-500"
+                    }`}
+                  >
+                    {leftAfterAllPaid >= 0
+                      ? leftAfterAllPaid.toLocaleString()
+                      : `−${Math.abs(leftAfterAllPaid).toLocaleString()}`}
+                  </span>
+                </div>
+                <p className="text-[10px] leading-tight text-muted-foreground">
+                  Savings in {sourceLabel.toLowerCase()} when every bill is marked paid
+                </p>
               </div>
             )}
             {receivedTotal !== 0 && (
@@ -1891,8 +1912,23 @@ const SalaryCalculator = () => {
                       {e.name}
                     </div>
                     {hasSubs && e.subExpenses.length > 0 && stillToPay > 0 && (
-                      <div className="text-xs font-medium text-amber-600 dark:text-amber-300 mt-0.5">
-                        Still to pay {stillToPay.toLocaleString()}
+                      <div className="mt-0.5 space-y-0.5">
+                        <div className="text-xs font-medium text-amber-600 dark:text-amber-300">
+                          Still to pay {stillToPay.toLocaleString()}
+                        </div>
+                        {(() => {
+                          const after = leftAfterPaying(available, stillToPay);
+                          return (
+                            <div
+                              className={`text-xs font-medium ${
+                                after >= 0 ? "text-emerald-500" : "text-red-500"
+                              }`}
+                            >
+                              After pay{" "}
+                              {after >= 0 ? after.toLocaleString() : `−${Math.abs(after).toLocaleString()}`}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
                     {hasSubs && e.subExpenses.length > 0 && stillToPay === 0 && !e.hidden && (
@@ -1930,6 +1966,7 @@ const SalaryCalculator = () => {
                         key={sub.id}
                         node={sub}
                         depth={1}
+                        walletAvailable={available}
                         ancestorHidden={Boolean(e.hidden)}
                         addingSubFor={addingSubFor}
                         setAddingSubFor={setAddingSubFor}
@@ -2466,6 +2503,7 @@ const SalaryCalculator = () => {
 interface SubExpenseRowProps {
   node: SubExpense;
   depth: number;
+  walletAvailable: number;
   ancestorHidden?: boolean;
   addingSubFor: string | null;
   setAddingSubFor: (id: string | null) => void;
@@ -2484,6 +2522,7 @@ interface SubExpenseRowProps {
 const SubExpenseRow = ({
   node,
   depth,
+  walletAvailable,
   ancestorHidden = false,
   addingSubFor,
   setAddingSubFor,
@@ -2553,8 +2592,23 @@ const SubExpenseRow = ({
               {node.name}
             </span>
             {hasChildren && stillToPay > 0 && (
-              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
-                Still to pay {stillToPay.toLocaleString()}
+              <span className="block space-y-0.5">
+                <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300 block">
+                  Still to pay {stillToPay.toLocaleString()}
+                </span>
+                {(() => {
+                  const after = leftAfterPaying(walletAvailable, stillToPay);
+                  return (
+                    <span
+                      className={`text-[11px] font-medium block ${
+                        after >= 0 ? "text-emerald-500" : "text-red-500"
+                      }`}
+                    >
+                      After pay{" "}
+                      {after >= 0 ? after.toLocaleString() : `−${Math.abs(after).toLocaleString()}`}
+                    </span>
+                  );
+                })()}
               </span>
             )}
             {hasChildren && stillToPay === 0 && !effectiveHidden && (
@@ -2595,6 +2649,7 @@ const SubExpenseRow = ({
               key={child.id}
               node={child}
               depth={depth + 1}
+              walletAvailable={walletAvailable}
               ancestorHidden={effectiveHidden}
               addingSubFor={addingSubFor}
               setAddingSubFor={setAddingSubFor}
