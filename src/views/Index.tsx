@@ -2097,23 +2097,8 @@ const SalaryCalculator = () => {
                       {e.name}
                     </div>
                     {hasSubs && e.subExpenses.length > 0 && stillToPay > 0 && (
-                      <div className="mt-0.5 space-y-0.5">
-                        <div className="text-xs font-medium text-amber-600 dark:text-amber-300">
-                          Still to pay {stillToPay.toLocaleString()}
-                        </div>
-                        {(() => {
-                          const after = leftAfterPaying(available, stillToPay);
-                          return (
-                            <div
-                              className={`text-xs font-medium ${
-                                after >= 0 ? "text-emerald-500" : "text-red-500"
-                              }`}
-                            >
-                              After pay{" "}
-                              {after >= 0 ? after.toLocaleString() : `−${Math.abs(after).toLocaleString()}`}
-                            </div>
-                          );
-                        })()}
+                      <div className="text-xs font-medium text-amber-600 dark:text-amber-300 mt-0.5">
+                        Still to pay {stillToPay.toLocaleString()}
                       </div>
                     )}
                     {hasSubs && e.subExpenses.length > 0 && stillToPay === 0 && !e.hidden && (
@@ -2151,7 +2136,6 @@ const SalaryCalculator = () => {
                         key={sub.id}
                         node={sub}
                         depth={1}
-                        walletAvailable={available}
                         ancestorHidden={Boolean(e.hidden)}
                         addingSubFor={addingSubFor}
                         setAddingSubFor={setAddingSubFor}
@@ -2688,7 +2672,6 @@ const SalaryCalculator = () => {
 interface SubExpenseRowProps {
   node: SubExpense;
   depth: number;
-  walletAvailable: number;
   ancestorHidden?: boolean;
   addingSubFor: string | null;
   setAddingSubFor: (id: string | null) => void;
@@ -2707,7 +2690,6 @@ interface SubExpenseRowProps {
 const SubExpenseRow = ({
   node,
   depth,
-  walletAvailable,
   ancestorHidden = false,
   addingSubFor,
   setAddingSubFor,
@@ -2777,23 +2759,8 @@ const SubExpenseRow = ({
               {node.name}
             </span>
             {hasChildren && stillToPay > 0 && (
-              <span className="block space-y-0.5">
-                <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300 block">
-                  Still to pay {stillToPay.toLocaleString()}
-                </span>
-                {(() => {
-                  const after = leftAfterPaying(walletAvailable, stillToPay);
-                  return (
-                    <span
-                      className={`text-[11px] font-medium block ${
-                        after >= 0 ? "text-emerald-500" : "text-red-500"
-                      }`}
-                    >
-                      After pay{" "}
-                      {after >= 0 ? after.toLocaleString() : `−${Math.abs(after).toLocaleString()}`}
-                    </span>
-                  );
-                })()}
+              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300 block">
+                Still to pay {stillToPay.toLocaleString()}
               </span>
             )}
             {hasChildren && stillToPay === 0 && !effectiveHidden && (
@@ -2834,7 +2801,6 @@ const SubExpenseRow = ({
               key={child.id}
               node={child}
               depth={depth + 1}
-              walletAvailable={walletAvailable}
               ancestorHidden={effectiveHidden}
               addingSubFor={addingSubFor}
               setAddingSubFor={setAddingSubFor}
