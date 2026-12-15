@@ -2213,16 +2213,17 @@ const SalaryCalculator = () => {
                         </div>
                       ) : (
                         <Button
-                          variant="link"
+                          variant="outline"
                           size="sm"
-                          className="h-auto p-0 text-muted-foreground"
+                          type="button"
+                          className="mt-1 h-8 gap-1.5 border-dashed bg-background/60 text-sm font-medium text-foreground/90 hover:bg-muted/40"
                           onClick={() => {
                             setAddingSubFor(e.id);
                             setNewSubName("");
                             setNewSubAmount("");
                           }}
                         >
-                          <PlusCircle className="h-3.5 w-3.5 mr-1" />
+                          <PlusCircle className="h-4 w-4 text-primary" />
                           Add sub-expense
                         </Button>
                       )
@@ -2886,17 +2887,18 @@ const SubExpenseRow = ({
             </div>
           ) : (
             <Button
-              variant="link"
+              variant="ghost"
               size="sm"
-              className="h-auto p-0 text-xs text-muted-foreground"
+              type="button"
+              className="h-7 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
               onClick={() => {
                 setAddingSubFor(node.id);
                 setNewSubName("");
                 setNewSubAmount("");
               }}
             >
-              <PlusCircle className="h-3 w-3 mr-1" />
-              Add sub-expense
+              <Plus className="h-3 w-3 shrink-0 opacity-60" />
+              Add nested item
             </Button>
           )}
         </div>
