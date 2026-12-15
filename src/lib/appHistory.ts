@@ -121,14 +121,6 @@ export async function loadUserHistory() {
   if (!data?.ok || !Array.isArray(data.items)) return;
 
   applyingRemote = true;
-  if (data.items.length > 0) {
-    const stale: string[] = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (key && !skipKey(key)) stale.push(key);
-    }
-    for (const key of stale) nativeRemove?.(key);
-  }
   for (const item of data.items) {
     if (!item || typeof item.key !== "string" || typeof item.value !== "string") continue;
     if (skipKey(item.key)) continue;
@@ -137,7 +129,6 @@ export async function loadUserHistory() {
   }
   applyingRemote = false;
 
-  if (serverKeys.size > 0) return;
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key || skipKey(key) || serverKeys.has(key)) continue;

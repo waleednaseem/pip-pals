@@ -74,7 +74,6 @@ import {
   CalendarClock,
   Flag,
   Cloud,
-  CloudOff,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from "jspdf";
@@ -91,8 +90,8 @@ import {
 import {
   EXPENSE_HISTORY_KEY,
   EXPENSE_STORAGE_KEY,
-  pullExpenseCloudState,
-  rememberExpenseLocalRevision,
+  mergeExpenseCloudOnce,
+  writeExpenseLocal,
 } from "@/lib/expenseCloudSync";
 
 const Index = () => {
@@ -727,9 +726,8 @@ const SalaryCalculator = () => {
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [viewingEntry, setViewingEntry] = useState<ExpenseHistoryEntry | null>(null);
   const expenseHydrated = useRef(false);
-  const pullingRemote = useRef(false);
-  const lastLocalEditAt = useRef(0);
-  const [cloudSync, setCloudSync] = useState<"guest" | "synced" | "offline">("guest");
+  const cloudSyncUnlocked = useRef(false);
+  const [cloudPushed, setCloudPushed] = useState(false);
   const expenseSnapshotRef = useRef<ExpenseData>({
     salary: 0,
     moneySource: "bank",
@@ -739,7 +737,6 @@ const SalaryCalculator = () => {
   });
 
   const applyExpenseFromLocalStorage = useCallback(() => {
-    pullingRemote.current = true;
     const saved = localStorage.getItem(EXPENSE_STORAGE_KEY);
     if (saved) {
       try {
@@ -763,67 +760,49 @@ const SalaryCalculator = () => {
         console.error("Failed to parse expense history:", e);
       }
     }
-    queueMicrotask(() => {
-      pullingRemote.current = false;
-    });
   }, []);
 
-  // Wait for account cloud pull, then hydrate (same data on phone + computer when signed in)
+  // Load once when ready; merge cloud safely (never wipe with empty). No background polling.
   useEffect(() => {
     if (!historyReady) return;
-    applyExpenseFromLocalStorage();
-    expenseHydrated.current = true;
-    if (user) {
-      rememberExpenseLocalRevision();
-      setCloudSync("synced");
-    } else {
-      setCloudSync("guest");
-    }
-  }, [historyReady, user, applyExpenseFromLocalStorage]);
-
-  useEffect(() => {
-    if (!user || !historyReady || !expenseHydrated.current) return;
     let cancelled = false;
+    cloudSyncUnlocked.current = false;
+    expenseHydrated.current = false;
+    setCloudPushed(false);
 
-    const pull = async () => {
-      if (document.hidden) return;
-      try {
-        const pulled = await pullExpenseCloudState(lastLocalEditAt.current);
-        if (cancelled || !pulled) return;
-        applyExpenseFromLocalStorage();
-        setCloudSync("synced");
-      } catch {
-        if (!cancelled) setCloudSync("offline");
-      }
-    };
+    void (async () => {
+      if (user) await mergeExpenseCloudOnce();
+      if (cancelled) return;
+      applyExpenseFromLocalStorage();
+      expenseHydrated.current = true;
+      window.setTimeout(() => {
+        cloudSyncUnlocked.current = true;
+      }, 0);
+    })();
 
-    void pull();
-    const id = window.setInterval(() => void pull(), 6000);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
     };
-  }, [user, historyReady, applyExpenseFromLocalStorage]);
+  }, [historyReady, user, applyExpenseFromLocalStorage]);
 
-  const persistExpenseDraft = () => {
-    if (!expenseHydrated.current) return;
-    localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(expenseSnapshotRef.current));
-  };
-
-  // Live auto-save on every change (local + cloud when signed in)
+  // Local auto-save always; cloud upload only after you add/edit (not on hydrate, not on a timer)
   useEffect(() => {
     expenseSnapshotRef.current = { salary, moneySource, monthKey, expenses, receivables };
     if (!expenseHydrated.current) return;
-    if (!pullingRemote.current) lastLocalEditAt.current = Date.now();
-    persistExpenseDraft();
-    if (user) setCloudSync("synced");
+    const json = JSON.stringify(expenseSnapshotRef.current);
+    writeExpenseLocal(EXPENSE_STORAGE_KEY, json);
+    if (!cloudSyncUnlocked.current || !user) return;
+    localStorage.setItem(EXPENSE_STORAGE_KEY, json);
+    setCloudPushed(true);
   }, [salary, moneySource, monthKey, expenses, receivables, user]);
 
   useEffect(() => {
     if (!expenseHydrated.current) return;
-    if (!pullingRemote.current) lastLocalEditAt.current = Date.now();
-    localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(history));
-    if (user) setCloudSync("synced");
+    const json = JSON.stringify(history);
+    writeExpenseLocal(EXPENSE_HISTORY_KEY, json);
+    if (!cloudSyncUnlocked.current || !user) return;
+    localStorage.setItem(EXPENSE_HISTORY_KEY, json);
+    setCloudPushed(true);
   }, [history, user]);
 
   useEffect(() => {
@@ -1750,16 +1729,10 @@ const SalaryCalculator = () => {
               <CalendarDays className="h-3.5 w-3.5" />
               {formatMonthKey(monthKey)}
             </Badge>
-            {user && cloudSync === "synced" && (
+            {user && cloudPushed && (
               <Badge variant="outline" className="w-fit gap-1 font-normal text-emerald-600 border-emerald-500/40">
                 <Cloud className="h-3.5 w-3.5" />
-                Synced
-              </Badge>
-            )}
-            {user && cloudSync === "offline" && (
-              <Badge variant="outline" className="w-fit gap-1 font-normal text-amber-600 border-amber-500/40">
-                <CloudOff className="h-3.5 w-3.5" />
-                Offline
+                Saved to cloud
               </Badge>
             )}
           </div>

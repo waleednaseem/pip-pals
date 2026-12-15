@@ -4,60 +4,85 @@ import { authHeaders } from "@/lib/session";
 export const EXPENSE_STORAGE_KEY = "expense-calculator-data";
 export const EXPENSE_HISTORY_KEY = "expense-calculator-history";
 
-const EXPENSE_KEYS = new Set([EXPENSE_STORAGE_KEY, EXPENSE_HISTORY_KEY]);
+const EXPENSE_KEYS = [EXPENSE_STORAGE_KEY, EXPENSE_HISTORY_KEY] as const;
 
 type RemoteItem = { key: string; value: string; updatedAt?: string };
 
-const remoteRevMs: Record<string, number> = {};
-
-export function rememberExpenseLocalRevision() {
-  const now = Date.now();
-  for (const key of EXPENSE_KEYS) {
-    if (localStorage.getItem(key) != null) remoteRevMs[key] = now;
+function isEmptyExpensePayload(key: string, raw: string): boolean {
+  try {
+    if (key === EXPENSE_STORAGE_KEY) {
+      const d = JSON.parse(raw) as {
+        salary?: number;
+        expenses?: unknown[];
+        receivables?: unknown[];
+      };
+      const salary = d.salary || 0;
+      const expenses = Array.isArray(d.expenses) ? d.expenses.length : 0;
+      const receivables = Array.isArray(d.receivables) ? d.receivables.length : 0;
+      return salary === 0 && expenses === 0 && receivables === 0;
+    }
+    if (key === EXPENSE_HISTORY_KEY) {
+      const list = JSON.parse(raw);
+      return !Array.isArray(list) || list.length === 0;
+    }
+  } catch {
+    return true;
   }
+  return false;
 }
 
-export async function pullExpenseCloudState(
-  lastLocalEditAt: number,
-): Promise<{ dataRaw: string | null; historyRaw: string | null } | null> {
-  if (Date.now() - lastLocalEditAt < 2500) return null;
+function queueCloudSave(key: string, value: string) {
+  applyRemoteLocalStorage(key, value);
+  localStorage.setItem(key, value);
+}
 
+/** One-time safe merge when opening the calculator (never overwrite real data with empty). */
+export async function mergeExpenseCloudOnce(): Promise<void> {
   const response = await fetch("/api/app/state", {
     credentials: "include",
     headers: authHeaders(),
   });
-  if (response.status === 401) return null;
-  if (!response.ok) return null;
+  if (response.status === 401 || !response.ok) return;
 
   const data = await response.json().catch(() => ({}));
-  if (!data?.ok || !Array.isArray(data.items)) return null;
+  if (!data?.ok || !Array.isArray(data.items)) return;
 
-  let changed = false;
-  let dataRaw: string | null = null;
-  let historyRaw: string | null = null;
-
+  const remoteByKey = new Map<string, RemoteItem>();
   for (const item of data.items as RemoteItem[]) {
-    if (!EXPENSE_KEYS.has(item.key)) continue;
-    const serverTs = item.updatedAt ? new Date(item.updatedAt).getTime() : 0;
-    if (serverTs > 0 && serverTs <= (remoteRevMs[item.key] || 0)) continue;
-
-    const localVal = localStorage.getItem(item.key);
-    if (localVal === item.value) {
-      if (serverTs > 0) remoteRevMs[item.key] = serverTs;
-      continue;
+    if (EXPENSE_KEYS.includes(item.key as (typeof EXPENSE_KEYS)[number])) {
+      remoteByKey.set(item.key, item);
     }
-
-    applyRemoteLocalStorage(item.key, item.value);
-    if (serverTs > 0) remoteRevMs[item.key] = serverTs;
-    changed = true;
-    if (item.key === EXPENSE_STORAGE_KEY) dataRaw = item.value;
-    if (item.key === EXPENSE_HISTORY_KEY) historyRaw = item.value;
   }
 
-  if (!changed) return null;
+  for (const key of EXPENSE_KEYS) {
+    const localVal = localStorage.getItem(key);
+    const remote = remoteByKey.get(key);
+    const remoteVal = remote?.value;
+    const remoteTs = remote?.updatedAt ? new Date(remote.updatedAt).getTime() : 0;
 
-  return {
-    dataRaw: dataRaw ?? localStorage.getItem(EXPENSE_STORAGE_KEY),
-    historyRaw: historyRaw ?? localStorage.getItem(EXPENSE_HISTORY_KEY),
-  };
+    const localEmpty = localVal == null || isEmptyExpensePayload(key, localVal);
+    const remoteEmpty = remoteVal == null || isEmptyExpensePayload(key, remoteVal);
+
+    if (localEmpty && remoteEmpty) continue;
+    if (localEmpty && !remoteEmpty && remoteVal) {
+      applyRemoteLocalStorage(key, remoteVal);
+      continue;
+    }
+    if (!localEmpty && remoteEmpty && localVal) {
+      queueCloudSave(key, localVal);
+      continue;
+    }
+    if (!localEmpty && !remoteEmpty && remoteVal && localVal) {
+      if (remoteTs > 0 && localVal !== remoteVal) {
+        applyRemoteLocalStorage(key, remoteVal);
+      } else if (localVal !== remoteVal) {
+        queueCloudSave(key, localVal);
+      }
+    }
+  }
+}
+
+/** Local write only (hydrate / first load). */
+export function writeExpenseLocal(key: string, value: string) {
+  applyRemoteLocalStorage(key, value);
 }
