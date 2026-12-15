@@ -39,20 +39,6 @@ export type NavGroup = {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: "trading",
-    label: "Trading",
-    items: [
-      { value: "pair", label: "Select Pair", icon: CandlestickChart, adminOnly: true },
-      { value: "calculator", label: "Pip Calculator", icon: Calculator, requiresPair: true, adminOnly: true },
-      { value: "totals", label: "Totals", icon: BarChart3, requiresPair: true, adminOnly: true },
-      { value: "lotfit", label: "LotFit", icon: Scale, adminOnly: true },
-      { value: "ftmo", label: "FTMO Challenge", icon: Target, adminOnly: true },
-      { value: "dynamic-calc", label: "Dynamic Calculator", icon: Sigma, adminOnly: true },
-      { value: "trading-signals", label: "Signals", icon: TrendingUp },
-      { value: "market-updates", label: "Market Updates", icon: Newspaper },
-    ],
-  },
-  {
     id: "finance",
     label: "Finance",
     items: [
@@ -84,6 +70,20 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { value: "studio", label: "File Studio", icon: Files },
       { value: "time-convert", label: "Time Conversion", icon: Clock },
+    ],
+  },
+  {
+    id: "trading",
+    label: "Trading",
+    items: [
+      { value: "pair", label: "Select Pair", icon: CandlestickChart, adminOnly: true },
+      { value: "calculator", label: "Pip Calculator", icon: Calculator, requiresPair: true, adminOnly: true },
+      { value: "totals", label: "Totals", icon: BarChart3, requiresPair: true, adminOnly: true },
+      { value: "lotfit", label: "LotFit", icon: Scale, adminOnly: true },
+      { value: "ftmo", label: "FTMO Challenge", icon: Target, adminOnly: true },
+      { value: "dynamic-calc", label: "Dynamic Calculator", icon: Sigma, adminOnly: true },
+      { value: "trading-signals", label: "Signals", icon: TrendingUp },
+      { value: "market-updates", label: "Market Updates", icon: Newspaper },
     ],
   },
 ];
