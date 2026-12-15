@@ -417,6 +417,8 @@ interface Receivable {
   priority?: ReceivablePriority;
   /** ISO date YYYY-MM-DD — when you plan to receive or pay the rest */
   dueDate?: string;
+  /** Month when this decision was added (YYYY-MM) — used for balance-origin cash timing */
+  createdMonthKey?: string;
 }
 
 const PRIORITY_RANK: Record<ReceivablePriority, number> = {
@@ -501,17 +503,33 @@ const decisionLabel = (r: Receivable) => {
   return existing ? "I already took from them" : "I took from them now";
 };
 
-/** Cash effect on the current balance.
- *  They owe me + existing: only money they pay back is added.
- *  They owe me + balance: outstanding is still out, so it reduces Left.
- *  I owe them + existing: only money I pay back is taken out.
- *  I owe them + balance: outstanding is still in hand, so it increases Left.
- */
-const receivableBankEffect = (r: Receivable): number => {
-  const paid = receivablePaid(r);
-  const pending = receivablePending(r);
-  if (theyOweMe(r)) return r.origin === "existing" ? paid : -pending;
-  return r.origin === "existing" ? -paid : pending;
+const receivableCreatedMonthKey = (r: Receivable): string | undefined => {
+  if (r.createdMonthKey) return r.createdMonthKey;
+  const payments = r.payments ?? [];
+  if (payments.length === 0) return undefined;
+  return payments.reduce<string | undefined>((min, p) => {
+    if (!p.monthKey) return min;
+    if (!min || p.monthKey < min) return p.monthKey;
+    return min;
+  }, undefined);
+};
+
+/** Cash effect on the balance for one calendar month only (no carry-over from prior months). */
+const receivableBankEffectForMonth = (r: Receivable, key: string): number => {
+  const inMonth = receivableReceivedInMonth(r, key);
+  const signedMonthFlow = theyOweMe(r) ? inMonth : -inMonth;
+
+  if (r.origin !== "balance") {
+    return signedMonthFlow;
+  }
+
+  const created = receivableCreatedMonthKey(r);
+  if (created === key) {
+    if (theyOweMe(r)) return -r.amount + inMonth;
+    return r.amount - inMonth;
+  }
+
+  return signedMonthFlow;
 };
 
 /** Only payments tagged for this month add to the month balance. */
@@ -559,6 +577,51 @@ const unpaidForExpense = (e: ExpenseItem): number => {
 
 /** Wallet left after marking the given unpaid chunk as paid (other unpaid items unchanged). */
 const leftAfterPaying = (available: number, unpaidChunk: number) => available - unpaidChunk;
+
+const sumPaidUnpaidSub = (
+  s: SubExpense,
+  parentHidden = false,
+): { paid: number; unpaid: number } => {
+  if (s.hidden || parentHidden) return { paid: 0, unpaid: 0 };
+  if (s.subExpenses.length > 0) {
+    const groupHidden = s.hidden || parentHidden;
+    return s.subExpenses.reduce(
+      (acc, c) => {
+        const r = sumPaidUnpaidSub(c, groupHidden);
+        return { paid: acc.paid + r.paid, unpaid: acc.unpaid + r.unpaid };
+      },
+      { paid: 0, unpaid: 0 },
+    );
+  }
+  if (s.amount > 0) {
+    return s.paid ? { paid: s.amount, unpaid: 0 } : { paid: 0, unpaid: s.amount };
+  }
+  return { paid: 0, unpaid: 0 };
+};
+
+const computePaidUnpaidTotals = (expenseList: ExpenseItem[]) =>
+  expenseList.reduce(
+    (acc, e) => {
+      if (e.hidden) return acc;
+      if (e.allowSubExpenses && e.subExpenses.length > 0) {
+        const r = e.subExpenses.reduce(
+          (a, c) => {
+            const x = sumPaidUnpaidSub(c, e.hidden);
+            return { paid: a.paid + x.paid, unpaid: a.unpaid + x.unpaid };
+          },
+          { paid: 0, unpaid: 0 },
+        );
+        return { paidTotal: acc.paidTotal + r.paid, unpaidTotal: acc.unpaidTotal + r.unpaid };
+      }
+      if (e.amount > 0) {
+        return e.paid
+          ? { paidTotal: acc.paidTotal + e.amount, unpaidTotal: acc.unpaidTotal }
+          : { paidTotal: acc.paidTotal, unpaidTotal: acc.unpaidTotal + e.amount };
+      }
+      return acc;
+    },
+    { paidTotal: 0, unpaidTotal: 0 },
+  );
 
 const toMonthKey = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -718,7 +781,12 @@ const SalaryCalculator = () => {
     const now = new Date();
     const totalReceivable = receivables.reduce((sum, r) => sum + r.amount, 0);
     const received = receivables.reduce((sum, r) => sum + receivablePaid(r), 0);
-    const cashEffect = receivables.reduce((sum, r) => sum + receivableBankEffect(r), 0);
+    const { paidTotal: histPaidTotal } = computePaidUnpaidTotals(expenses);
+    const histTotalUsed = expenses.reduce((sum, e) => sum + (e.hidden ? 0 : e.amount), 0);
+    const cashEffect = receivables.reduce(
+      (sum, r) => sum + receivableBankEffectForMonth(r, monthKey),
+      0,
+    );
     const entry: ExpenseHistoryEntry = {
       id: crypto.randomUUID(),
       date:
@@ -735,8 +803,8 @@ const SalaryCalculator = () => {
       moneySource,
       monthKey,
       expenses: JSON.parse(JSON.stringify(expenses)),
-      totalExpenses: totalUsed,
-      remaining: Math.max(0, salary - paidTotal + cashEffect),
+      totalExpenses: histTotalUsed,
+      remaining: Math.max(0, salary - histPaidTotal + cashEffect),
       receivables: JSON.parse(JSON.stringify(receivables)),
       totalReceivable,
       received,
@@ -862,58 +930,16 @@ const SalaryCalculator = () => {
   const pct = (amount: number, hidden?: boolean) => (salary > 0 && !hidden ? (amount / salary) * 100 : 0);
   const sourceLabel = moneySource === "bank" ? "Bank" : "Pocket";
 
-  // Paid/Unpaid breakdown — only counts plus (>0) leaf items.
-  // For nodes with sub-expenses, recurse into children (parent paid flag is ignored).
-  // Negative items (refunds/credits) are excluded from both buckets.
-  const sumPaidUnpaidSub = (
-    s: SubExpense,
-    parentHidden = false,
-  ): { paid: number; unpaid: number } => {
-    if (s.hidden || parentHidden) return { paid: 0, unpaid: 0 };
-    if (s.subExpenses.length > 0) {
-      const groupHidden = s.hidden || parentHidden;
-      return s.subExpenses.reduce(
-        (acc, c) => {
-          const r = sumPaidUnpaidSub(c, groupHidden);
-          return { paid: acc.paid + r.paid, unpaid: acc.unpaid + r.unpaid };
-        },
-        { paid: 0, unpaid: 0 },
-      );
-    }
-    if (s.amount > 0) {
-      return s.paid ? { paid: s.amount, unpaid: 0 } : { paid: 0, unpaid: s.amount };
-    }
-    return { paid: 0, unpaid: 0 };
-  };
-
-  const { paidTotal, unpaidTotal } = expenses.reduce(
-    (acc, e) => {
-      if (e.hidden) return acc;
-      if (e.allowSubExpenses && e.subExpenses.length > 0) {
-        const r = e.subExpenses.reduce(
-          (a, c) => {
-            const x = sumPaidUnpaidSub(c, e.hidden);
-            return { paid: a.paid + x.paid, unpaid: a.unpaid + x.unpaid };
-          },
-          { paid: 0, unpaid: 0 },
-        );
-        return { paidTotal: acc.paidTotal + r.paid, unpaidTotal: acc.unpaidTotal + r.unpaid };
-      }
-      if (e.amount > 0) {
-        return e.paid
-          ? { paidTotal: acc.paidTotal + e.amount, unpaidTotal: acc.unpaidTotal }
-          : { paidTotal: acc.paidTotal, unpaidTotal: acc.unpaidTotal + e.amount };
-      }
-      return acc;
-    },
-    { paidTotal: 0, unpaidTotal: 0 },
-  );
+  const { paidTotal, unpaidTotal } = computePaidUnpaidTotals(expenses);
 
   // Paid expenses leave the bank.
   // "Give now" udhar reduces Left until it is paid back.
   // "Already owed" does not reduce Left; only money received back is added.
   const cashUsed = paidTotal;
-  const receivableEffect = receivables.reduce((sum, r) => sum + receivableBankEffect(r), 0);
+  const receivableEffect = receivables.reduce(
+    (sum, r) => sum + receivableBankEffectForMonth(r, monthKey),
+    0,
+  );
   const available = salary - cashUsed + receivableEffect;
   const remaining = Math.max(0, available);
   const leftAfterAllPaid = leftAfterPaying(available, unpaidTotal);
@@ -953,6 +979,7 @@ const SalaryCalculator = () => {
         payments: [],
         priority: newReceivablePriority,
         dueDate: newReceivableDueDate.trim() || undefined,
+        createdMonthKey: monthKey,
       },
     ]);
     setNewReceivableName("");
@@ -1213,8 +1240,43 @@ const SalaryCalculator = () => {
     );
   };
 
-  // Export to PDF
-  const exportToPDF = () => {
+  // Export to PDF (current month or a saved history entry)
+  const exportToPDF = (historySnapshot?: ExpenseHistoryEntry) => {
+    const reportSalary = historySnapshot?.salary ?? salary;
+    const reportMoneySource = historySnapshot?.moneySource ?? moneySource;
+    const reportMonthKey = historySnapshot?.monthKey ?? monthKey;
+    const reportExpenses = historySnapshot?.expenses ?? expenses;
+    const reportReceivables = historySnapshot?.receivables ?? receivables;
+    const reportSourceLabel = reportMoneySource === "pocket" ? "Pocket" : "Bank";
+    const { paidTotal: reportPaidTotal, unpaidTotal: reportUnpaidTotal } =
+      computePaidUnpaidTotals(reportExpenses);
+    const reportTotalUsed = reportExpenses.reduce(
+      (sum, e) => sum + (e.hidden ? 0 : e.amount),
+      0,
+    );
+    const reportCashUsed = reportPaidTotal;
+    const reportReceivableEffect = reportReceivables.reduce(
+      (sum, r) => sum + receivableBankEffectForMonth(r, reportMonthKey),
+      0,
+    );
+    const reportAvailable = reportSalary - reportCashUsed + reportReceivableEffect;
+    const reportRemaining = Math.max(0, reportAvailable);
+    const reportTrackedTotal = reportPaidTotal + reportUnpaidTotal;
+    const reportPaidPct =
+      reportTrackedTotal > 0 ? (reportPaidTotal / reportTrackedTotal) * 100 : 0;
+    const reportPct = (amount: number, hidden?: boolean) =>
+      reportSalary > 0 && !hidden ? (amount / reportSalary) * 100 : 0;
+    const reportTotalReceivable = reportReceivables.reduce((sum, r) => sum + r.amount, 0);
+    const reportReceivedTotal = reportReceivables.reduce((sum, r) => {
+      const amount = receivableReceivedInMonth(r, reportMonthKey);
+      return sum + (theyOweMe(r) ? amount : -amount);
+    }, 0);
+    const reportReceivedLifetime = reportReceivables.reduce(
+      (sum, r) => sum + receivablePaid(r),
+      0,
+    );
+    const reportPendingReceivable = Math.max(0, reportTotalReceivable - reportReceivedLifetime);
+
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
@@ -1250,11 +1312,20 @@ const SalaryCalculator = () => {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(24);
     doc.setFont("helvetica", "bold");
-    doc.text("EXPENSE REPORT", pageWidth / 2, 22, { align: "center" });
+    const archiveTitle = historySnapshot ? formatMonthKey(reportMonthKey) : null;
+    doc.text(
+      historySnapshot ? `EXPENSE REPORT · ${archiveTitle}` : "EXPENSE REPORT",
+      pageWidth / 2,
+      22,
+      { align: "center" },
+    );
 
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(`Generated on ${dateStr} at ${timeStr}`, pageWidth / 2, 35, { align: "center" });
+    const subline = historySnapshot
+      ? `${historySnapshot.date} · exported ${dateStr} ${timeStr}`
+      : `Generated on ${dateStr} at ${timeStr}`;
+    doc.text(subline, pageWidth / 2, 35, { align: "center" });
 
     y = 60;
 
@@ -1289,15 +1360,41 @@ const SalaryCalculator = () => {
       doc.text(value, x + cardWidth / 2, cy + 22, { align: "center" });
     };
 
-    const expensePercent = salary > 0 ? Math.round((cashUsed / salary) * 100) : 0;
-    const remainingPercent = salary > 0 ? Math.round((remaining / salary) * 100) : 0;
-    const paidPctRound = Math.round(paidPct);
+    const expensePercent =
+      reportSalary > 0 ? Math.round((reportCashUsed / reportSalary) * 100) : 0;
+    const remainingPercent =
+      reportSalary > 0 ? Math.round((reportRemaining / reportSalary) * 100) : 0;
+    const paidPctRound = Math.round(reportPaidPct);
 
-    drawCard(20, cardY, `${sourceLabel.toUpperCase()} START`, `$${salary.toLocaleString()}`, darkColor);
-    drawCard(30 + cardWidth, cardY, "PAID (USED)", `$${cashUsed.toLocaleString()} (${expensePercent}%)`, warningColor);
+    drawCard(
+      20,
+      cardY,
+      `${reportSourceLabel.toUpperCase()} START`,
+      `$${reportSalary.toLocaleString()}`,
+      darkColor,
+    );
+    drawCard(
+      30 + cardWidth,
+      cardY,
+      "PAID (USED)",
+      `$${reportCashUsed.toLocaleString()} (${expensePercent}%)`,
+      warningColor,
+    );
     cardY += cardHeight + 5;
-    drawCard(20, cardY, `LEFT IN ${sourceLabel.toUpperCase()}`, `$${remaining.toLocaleString()} (${remainingPercent}%)`, remaining >= 0 ? successColor : dangerColor);
-    drawCard(30 + cardWidth, cardY, `STILL TO PAY (${paidPctRound}% paid)`, `$${unpaidTotal.toLocaleString()}`, warningColor);
+    drawCard(
+      20,
+      cardY,
+      `LEFT IN ${reportSourceLabel.toUpperCase()}`,
+      `$${reportRemaining.toLocaleString()} (${remainingPercent}%)`,
+      reportRemaining >= 0 ? successColor : dangerColor,
+    );
+    drawCard(
+      30 + cardWidth,
+      cardY,
+      `STILL TO PAY (${paidPctRound}% paid)`,
+      `$${reportUnpaidTotal.toLocaleString()}`,
+      warningColor,
+    );
 
     y = cardY + cardHeight + 15;
 
@@ -1376,7 +1473,7 @@ const SalaryCalculator = () => {
 
       // Share (relative to total budget)
       doc.setTextColor(...primaryColor);
-      doc.text(`${Math.round(pct(sub.amount))}%`, pageWidth - 23, y, { align: "right" });
+      doc.text(`${Math.round(reportPct(sub.amount))}%`, pageWidth - 23, y, { align: "right" });
 
       y += Math.max(6, nameLines.length * 5);
 
@@ -1386,7 +1483,7 @@ const SalaryCalculator = () => {
     };
 
     // Top-level expense rows
-    expenses.forEach((expense, idx) => {
+    reportExpenses.forEach((expense, idx) => {
       ensureSpace(10);
       const hasChildren = expense.allowSubExpenses && expense.subExpenses.length > 0;
       const isLeafPositive = !hasChildren && expense.amount > 0;
@@ -1427,7 +1524,7 @@ const SalaryCalculator = () => {
 
       // Share
       doc.setTextColor(...primaryColor);
-      doc.text(`${Math.round(pct(expense.amount))}%`, pageWidth - 23, y, { align: "right" });
+      doc.text(`${Math.round(reportPct(expense.amount))}%`, pageWidth - 23, y, { align: "right" });
 
       y += Math.max(7, nameLines.length * 5);
 
@@ -1455,22 +1552,31 @@ const SalaryCalculator = () => {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(...grayColor);
-    doc.text(`Planned: $${totalUsed.toLocaleString()} · Paid from ${sourceLabel}: $${cashUsed.toLocaleString()}`, 25, y + 16);
+    doc.text(
+      `Planned: $${reportTotalUsed.toLocaleString()} · Paid from ${reportSourceLabel}: $${reportCashUsed.toLocaleString()}`,
+      25,
+      y + 16,
+    );
     doc.setTextColor(...successColor);
-    doc.text(`Paid: $${paidTotal.toLocaleString()}`, 25, y + 23);
+    doc.text(`Paid: $${reportPaidTotal.toLocaleString()}`, 25, y + 23);
     doc.setTextColor(...warningColor);
-    doc.text(`Still to pay: $${unpaidTotal.toLocaleString()}`, 70, y + 23);
-    const remColor = remaining >= 0 ? successColor : dangerColor;
+    doc.text(`Still to pay: $${reportUnpaidTotal.toLocaleString()}`, 70, y + 23);
+    const remColor = reportRemaining >= 0 ? successColor : dangerColor;
     doc.setTextColor(...remColor);
     doc.setFont("helvetica", "bold");
-    doc.text(`${sourceLabel} left: $${remaining.toLocaleString()}`, pageWidth - 25, y + 16, { align: "right" });
+    doc.text(
+      `${reportSourceLabel} left: $${reportRemaining.toLocaleString()}`,
+      pageWidth - 25,
+      y + 16,
+      { align: "right" },
+    );
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...grayColor);
     doc.text(`${paidPctRound}% paid of tracked`, pageWidth - 25, y + 23, { align: "right" });
     y += 32;
 
     // Money to Receive section
-    if (receivables.length > 0) {
+    if (reportReceivables.length > 0) {
       ensureSpace(40);
       doc.setTextColor(...darkColor);
       doc.setFontSize(14);
@@ -1488,7 +1594,7 @@ const SalaryCalculator = () => {
       doc.text("Amount", pageWidth - 25, y + 6, { align: "right" });
       y += 12;
 
-      receivables.forEach((r) => {
+      reportReceivables.forEach((r) => {
         const paid = receivablePaid(r);
         const pending = receivablePending(r);
         const fullyReceived = pending <= 0;
@@ -1513,7 +1619,9 @@ const SalaryCalculator = () => {
         doc.setTextColor(...grayColor);
         doc.text(`Received $${paid.toLocaleString()}  ·  Left $${pending.toLocaleString()}`, 25, y);
         y += 5;
-        (r.payments ?? []).forEach((p) => {
+        (r.payments ?? [])
+          .filter((p) => !historySnapshot || p.monthKey === reportMonthKey)
+          .forEach((p) => {
           ensureSpace(5);
           const dateLabel = p.date
             ? new Date(p.date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })
@@ -1530,12 +1638,21 @@ const SalaryCalculator = () => {
       doc.setTextColor(...darkColor);
       doc.setFont("helvetica", "bold");
       doc.text("Total", 25, y + 8);
-      doc.text(`$${totalReceivable.toLocaleString()}`, pageWidth - 25, y + 8, { align: "right" });
+      doc.text(`$${reportTotalReceivable.toLocaleString()}`, pageWidth - 25, y + 8, { align: "right" });
       doc.setTextColor(...successColor);
       doc.setFont("helvetica", "normal");
-      doc.text(`Received: $${receivedTotal.toLocaleString()}`, 25, y + 15);
+      doc.text(
+        `This month: $${reportReceivedTotal.toLocaleString()}`,
+        25,
+        y + 15,
+      );
       doc.setTextColor(...warningColor);
-      doc.text(`Pending: $${pendingReceivable.toLocaleString()}`, pageWidth - 25, y + 15, { align: "right" });
+      doc.text(
+        `Pending: $${reportPendingReceivable.toLocaleString()}`,
+        pageWidth - 25,
+        y + 15,
+        { align: "right" },
+      );
       y += 26;
     }
 
@@ -1550,12 +1667,16 @@ const SalaryCalculator = () => {
     doc.text("Generated by Expense Calculator • Daily Planning", pageWidth / 2, y, { align: "center" });
 
     // Save the PDF
-    const fileName = `expense-report-${now.toISOString().split("T")[0]}.pdf`;
+    const fileName = historySnapshot
+      ? `expense-report-${reportMonthKey}.pdf`
+      : `expense-report-${now.toISOString().split("T")[0]}.pdf`;
     doc.save(fileName);
 
     toast({
       title: "PDF Exported",
-      description: `Report saved as ${fileName}`,
+      description: historySnapshot
+        ? `${formatMonthKey(reportMonthKey)} saved as ${fileName}`
+        : `Report saved as ${fileName}`,
     });
   };
 
@@ -1610,6 +1731,18 @@ const SalaryCalculator = () => {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1.5 text-xs border-red-300 text-red-600 hover:bg-red-50"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          exportToPDF(entry);
+                        }}
+                      >
+                        <FileDown className="h-3 w-3" />
+                        PDF
+                      </Button>
                       <Button 
                         variant="outline" 
                         size="sm"
@@ -1635,7 +1768,18 @@ const SalaryCalculator = () => {
             
             {viewingEntry && (
               <div className="border-t pt-3 mt-3 space-y-2">
-                <h4 className="font-medium text-sm">Preview: {viewingEntry.date}</h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-medium text-sm">Preview: {viewingEntry.date}</h4>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 text-xs"
+                    onClick={() => exportToPDF(viewingEntry)}
+                  >
+                    <FileDown className="h-3 w-3" />
+                    Download PDF
+                  </Button>
+                </div>
                 <div className="grid grid-cols-3 gap-2 text-sm">
                   <div className="bg-background p-2 rounded text-center">
                     <div className="text-muted-foreground text-xs">Budget</div>
@@ -1708,7 +1852,7 @@ const SalaryCalculator = () => {
                   </Button>
                   <Button
                     variant="ghost"
-                    onClick={exportToPDF}
+                    onClick={() => exportToPDF()}
                     className="h-9 w-9 p-0 border-0 text-red-600 hover:bg-red-50 hover:text-red-700"
                     size="sm"
                     title="Export PDF"
