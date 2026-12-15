@@ -88,6 +88,14 @@ function installSync() {
   };
 }
 
+/** Write localStorage without queueing a cloud upload (remote → local). */
+export function applyRemoteLocalStorage(key: string, value: string) {
+  installSync();
+  applyingRemote = true;
+  nativeSet?.(key, value);
+  applyingRemote = false;
+}
+
 export function clearLocalAppData() {
   installSync();
   applyingRemote = true;

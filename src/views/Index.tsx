@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useState, useEffect, useRef, useCallback, type KeyboardEvent, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { tabContent } from "@/lib/animations";
@@ -73,6 +73,8 @@ import {
   ArrowUpFromLine,
   CalendarClock,
   Flag,
+  Cloud,
+  CloudOff,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from "jspdf";
@@ -86,6 +88,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  EXPENSE_HISTORY_KEY,
+  EXPENSE_STORAGE_KEY,
+  pullExpenseCloudState,
+  rememberExpenseLocalRevision,
+} from "@/lib/expenseCloudSync";
 
 const Index = () => {
   const router = useRouter();
@@ -366,9 +374,6 @@ const Index = () => {
     </AppShell>
   );
 };
-
-const EXPENSE_STORAGE_KEY = "expense-calculator-data";
-const EXPENSE_HISTORY_KEY = "expense-calculator-history";
 
 type MoneySource = "bank" | "pocket";
 
@@ -687,6 +692,7 @@ function submitOnEnter(e: KeyboardEvent, submit: () => void) {
 
 const SalaryCalculator = () => {
   const { toast } = useToast();
+  const { user, historyReady } = useAuth();
   const [salary, setSalary] = useState<number>(0);
   const [moneySource, setMoneySource] = useState<MoneySource>("bank");
   const [monthKey, setMonthKey] = useState<string>(toMonthKey());
@@ -721,6 +727,9 @@ const SalaryCalculator = () => {
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [viewingEntry, setViewingEntry] = useState<ExpenseHistoryEntry | null>(null);
   const expenseHydrated = useRef(false);
+  const pullingRemote = useRef(false);
+  const lastLocalEditAt = useRef(0);
+  const [cloudSync, setCloudSync] = useState<"guest" | "synced" | "offline">("guest");
   const expenseSnapshotRef = useRef<ExpenseData>({
     salary: 0,
     moneySource: "bank",
@@ -729,8 +738,8 @@ const SalaryCalculator = () => {
     receivables: [],
   });
 
-  // Load from localStorage on mount
-  useEffect(() => {
+  const applyExpenseFromLocalStorage = useCallback(() => {
+    pullingRemote.current = true;
     const saved = localStorage.getItem(EXPENSE_STORAGE_KEY);
     if (saved) {
       try {
@@ -744,8 +753,7 @@ const SalaryCalculator = () => {
         console.error("Failed to parse expense data:", e);
       }
     }
-    
-    // Load history
+
     const savedHistory = localStorage.getItem(EXPENSE_HISTORY_KEY);
     if (savedHistory) {
       try {
@@ -755,19 +763,68 @@ const SalaryCalculator = () => {
         console.error("Failed to parse expense history:", e);
       }
     }
-    expenseHydrated.current = true;
+    queueMicrotask(() => {
+      pullingRemote.current = false;
+    });
   }, []);
+
+  // Wait for account cloud pull, then hydrate (same data on phone + computer when signed in)
+  useEffect(() => {
+    if (!historyReady) return;
+    applyExpenseFromLocalStorage();
+    expenseHydrated.current = true;
+    if (user) {
+      rememberExpenseLocalRevision();
+      setCloudSync("synced");
+    } else {
+      setCloudSync("guest");
+    }
+  }, [historyReady, user, applyExpenseFromLocalStorage]);
+
+  useEffect(() => {
+    if (!user || !historyReady || !expenseHydrated.current) return;
+    let cancelled = false;
+
+    const pull = async () => {
+      if (document.hidden) return;
+      try {
+        const pulled = await pullExpenseCloudState(lastLocalEditAt.current);
+        if (cancelled || !pulled) return;
+        applyExpenseFromLocalStorage();
+        setCloudSync("synced");
+      } catch {
+        if (!cancelled) setCloudSync("offline");
+      }
+    };
+
+    void pull();
+    const id = window.setInterval(() => void pull(), 6000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [user, historyReady, applyExpenseFromLocalStorage]);
 
   const persistExpenseDraft = () => {
     if (!expenseHydrated.current) return;
     localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(expenseSnapshotRef.current));
   };
 
-  // Live auto-save on every change (no manual save button)
+  // Live auto-save on every change (local + cloud when signed in)
   useEffect(() => {
     expenseSnapshotRef.current = { salary, moneySource, monthKey, expenses, receivables };
+    if (!expenseHydrated.current) return;
+    if (!pullingRemote.current) lastLocalEditAt.current = Date.now();
     persistExpenseDraft();
-  }, [salary, moneySource, monthKey, expenses, receivables]);
+    if (user) setCloudSync("synced");
+  }, [salary, moneySource, monthKey, expenses, receivables, user]);
+
+  useEffect(() => {
+    if (!expenseHydrated.current) return;
+    if (!pullingRemote.current) lastLocalEditAt.current = Date.now();
+    localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(history));
+    if (user) setCloudSync("synced");
+  }, [history, user]);
 
   useEffect(() => {
     const flushOnHide = () => {
@@ -833,11 +890,7 @@ const SalaryCalculator = () => {
       pending: Math.max(0, totalReceivable - received),
     };
 
-    setHistory((prev) => {
-      const newHistory = [entry, ...prev];
-      localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(newHistory));
-      return newHistory;
-    });
+    setHistory((prev) => [entry, ...prev]);
     return entry;
   };
 
@@ -872,9 +925,7 @@ const SalaryCalculator = () => {
 
   // Delete from history
   const deleteFromHistory = (id: string) => {
-    const newHistory = history.filter(h => h.id !== id);
-    setHistory(newHistory);
-    localStorage.setItem(EXPENSE_HISTORY_KEY, JSON.stringify(newHistory));
+    setHistory((prev) => prev.filter((h) => h.id !== id));
     if (viewingEntry?.id === id) {
       setViewingEntry(null);
     }
@@ -1694,10 +1745,24 @@ const SalaryCalculator = () => {
       <CardHeader className="pb-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-xl">Expense Calculator</CardTitle>
-          <Badge variant="outline" className="w-fit gap-1.5 font-normal">
-            <CalendarDays className="h-3.5 w-3.5" />
-            {formatMonthKey(monthKey)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="w-fit gap-1.5 font-normal">
+              <CalendarDays className="h-3.5 w-3.5" />
+              {formatMonthKey(monthKey)}
+            </Badge>
+            {user && cloudSync === "synced" && (
+              <Badge variant="outline" className="w-fit gap-1 font-normal text-emerald-600 border-emerald-500/40">
+                <Cloud className="h-3.5 w-3.5" />
+                Synced
+              </Badge>
+            )}
+            {user && cloudSync === "offline" && (
+              <Badge variant="outline" className="w-fit gap-1 font-normal text-amber-600 border-amber-500/40">
+                <CloudOff className="h-3.5 w-3.5" />
+                Offline
+              </Badge>
+            )}
+          </div>
         </div>
       </CardHeader>
 
