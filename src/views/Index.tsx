@@ -91,6 +91,7 @@ import {
   EXPENSE_HISTORY_KEY,
   EXPENSE_STORAGE_KEY,
   mergeExpenseCloudOnce,
+  flushExpenseDataToCloudNow,
   writeExpenseLocal,
 } from "@/lib/expenseCloudSync";
 
@@ -843,19 +844,22 @@ const SalaryCalculator = () => {
     };
   }, []);
 
-  // Clear all data
-  const clearAllData = () => {
-    setSalary(0);
-    setMoneySource("bank");
-    setMonthKey(toMonthKey());
-    setExpenses([]);
-    setReceivables([]);
-    localStorage.removeItem(EXPENSE_STORAGE_KEY);
-    toast({
-      title: "Data cleared",
-      description: "All expenses and receivables have been removed",
-    });
-  };
+  const persistExpenseBlob = useCallback(
+    (data: ExpenseData, options?: { cloud?: boolean }) => {
+      if (!expenseHydrated.current) return;
+      expenseSnapshotRef.current = data;
+      const json = JSON.stringify(data);
+      writeExpenseLocal(EXPENSE_STORAGE_KEY, json);
+      const pushCloud =
+        options?.cloud !== false && Boolean(user) && cloudSyncUnlocked.current;
+      if (pushCloud) {
+        localStorage.setItem(EXPENSE_STORAGE_KEY, json);
+        void flushExpenseDataToCloudNow(json);
+        setCloudPushed(true);
+      }
+    },
+    [user],
+  );
 
   const pushHistoryEntry = (label?: string): ExpenseHistoryEntry | null => {
     if (salary === 0 && expenses.length === 0 && receivables.length === 0) {
@@ -1203,6 +1207,13 @@ const SalaryCalculator = () => {
           out.push(recomputeExpense(updated));
         }
       }
+      persistExpenseBlob({
+        salary,
+        moneySource,
+        monthKey,
+        expenses: out,
+        receivables,
+      });
       return out;
     });
   };
@@ -1929,16 +1940,6 @@ const SalaryCalculator = () => {
                     aria-label="Export PDF"
                   >
                     <FileDown className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={clearAllData}
-                    className="h-9 w-9 p-0 border-0 text-red-600 hover:bg-red-50 hover:text-red-700"
-                    size="sm"
-                    title="Clear All"
-                    aria-label="Clear All"
-                  >
-                    <RotateCcw className="h-4 w-4" />
                   </Button>
                 </div>
               </div>

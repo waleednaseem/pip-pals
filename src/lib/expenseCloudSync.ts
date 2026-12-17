@@ -86,3 +86,18 @@ export async function mergeExpenseCloudOnce(): Promise<void> {
 export function writeExpenseLocal(key: string, value: string) {
   applyRemoteLocalStorage(key, value);
 }
+
+/** Immediate cloud PUT (in addition to localStorage sync queue). */
+export async function flushExpenseDataToCloudNow(json: string): Promise<void> {
+  if (!json) return;
+  try {
+    await fetch("/api/app/state", {
+      method: "PUT",
+      credentials: "include",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ key: EXPENSE_STORAGE_KEY, value: json }),
+    });
+  } catch {
+    /* queued via localStorage.setItem if called after */
+  }
+}
