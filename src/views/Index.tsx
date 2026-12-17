@@ -79,6 +79,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from "jspdf";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -384,6 +385,10 @@ interface SubExpense {
   paid?: boolean;
   hidden?: boolean;
   subExpenses: SubExpense[];
+  /** Group only: bucket direct line items by calendar day in the active month */
+  dailySplit?: boolean;
+  /** YYYY-MM-DD within monthKey — for line items under a dailySplit group */
+  spentOn?: string;
 }
 
 interface ExpenseItem {
@@ -582,17 +587,32 @@ const unpaidForExpense = (e: ExpenseItem): number => {
 /** Wallet left after marking the given unpaid chunk as paid (other unpaid items unchanged). */
 const leftAfterPaying = (available: number, unpaidChunk: number) => available - unpaidChunk;
 
+const EXPENSE_DOT_COLORS = [
+  "bg-rose-500",
+  "bg-orange-500",
+  "bg-amber-500",
+  "bg-lime-500",
+  "bg-emerald-500",
+  "bg-teal-500",
+  "bg-blue-500",
+  "bg-violet-500",
+] as const;
+
 const EXPENSE_CARD_TINTS: Record<string, string> = {
+  "bg-rose-500": "bg-rose-500/[0.012] border-border border-l-[1.5px] border-l-rose-500/20",
+  "bg-orange-500": "bg-orange-500/[0.012] border-border border-l-[1.5px] border-l-orange-500/20",
+  "bg-amber-500": "bg-amber-500/[0.014] border-border border-l-[1.5px] border-l-amber-500/20",
+  "bg-lime-500": "bg-lime-500/[0.014] border-border border-l-[1.5px] border-l-lime-500/20",
   "bg-emerald-500":
-    "bg-emerald-500/[0.03] border-border/80 border-l-2 border-l-emerald-500/35",
-  "bg-sky-500": "bg-sky-500/[0.03] border-border/80 border-l-2 border-l-sky-500/35",
-  "bg-amber-500": "bg-amber-500/[0.035] border-border/80 border-l-2 border-l-amber-500/35",
+    "bg-emerald-500/[0.012] border-border border-l-[1.5px] border-l-emerald-500/20",
+  "bg-teal-500": "bg-teal-500/[0.012] border-border border-l-[1.5px] border-l-teal-500/20",
+  "bg-blue-500": "bg-blue-500/[0.012] border-border border-l-[1.5px] border-l-blue-500/20",
+  "bg-violet-500": "bg-violet-500/[0.012] border-border border-l-[1.5px] border-l-violet-500/20",
+  "bg-sky-500": "bg-sky-500/[0.012] border-border border-l-[1.5px] border-l-sky-500/20",
   "bg-fuchsia-500":
-    "bg-fuchsia-500/[0.03] border-border/80 border-l-2 border-l-fuchsia-500/35",
-  "bg-rose-500": "bg-rose-500/[0.03] border-border/80 border-l-2 border-l-rose-500/35",
-  "bg-indigo-500": "bg-indigo-500/[0.03] border-border/80 border-l-2 border-l-indigo-500/35",
-  "bg-lime-500": "bg-lime-500/[0.035] border-border/80 border-l-2 border-l-lime-500/35",
-  "bg-cyan-500": "bg-cyan-500/[0.03] border-border/80 border-l-2 border-l-cyan-500/35",
+    "bg-fuchsia-500/[0.012] border-border border-l-[1.5px] border-l-fuchsia-500/20",
+  "bg-indigo-500": "bg-indigo-500/[0.012] border-border border-l-[1.5px] border-l-indigo-500/20",
+  "bg-cyan-500": "bg-cyan-500/[0.012] border-border border-l-[1.5px] border-l-cyan-500/20",
 };
 
 const expenseCardTint = (colorClass: string) =>
@@ -653,6 +673,80 @@ const formatMonthKey = (key: string) => {
     month: "long",
     year: "numeric",
   });
+};
+
+const daysInMonthKey = (monthKey: string) => {
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m) return 31;
+  return new Date(y, m, 0).getDate();
+};
+
+const ymdInMonthKey = (monthKey: string, day: number) => {
+  const [y, m] = monthKey.split("-").map(Number);
+  return `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+};
+
+const isYmdInMonthKey = (ymd: string, monthKey: string) => ymd.slice(0, 7) === monthKey;
+
+const todayYmdForMonth = (monthKey: string) => {
+  const now = new Date();
+  const current = toMonthKey(now);
+  if (current !== monthKey) return ymdInMonthKey(monthKey, 1);
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+const yesterdayYmdForMonth = (monthKey: string) => {
+  const base = new Date(`${todayYmdForMonth(monthKey)}T12:00:00`);
+  base.setDate(base.getDate() - 1);
+  const ymd = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}-${String(base.getDate()).padStart(2, "0")}`;
+  return isYmdInMonthKey(ymd, monthKey) ? ymd : todayYmdForMonth(monthKey);
+};
+
+const formatSpentOnLabel = (ymd: string, monthKey: string) => {
+  const today = todayYmdForMonth(monthKey);
+  const yesterday = yesterdayYmdForMonth(monthKey);
+  if (ymd === today) return "Today";
+  if (ymd === yesterday) return "Yesterday";
+  const d = new Date(`${ymd}T12:00:00`);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+};
+
+const findSubExpenseNode = (expenseList: ExpenseItem[], targetId: string): SubExpense | null => {
+  const walk = (subs: SubExpense[]): SubExpense | null => {
+    for (const s of subs) {
+      if (s.id === targetId) return s;
+      const nested = walk(s.subExpenses);
+      if (nested) return nested;
+    }
+    return null;
+  };
+  for (const e of expenseList) {
+    const found = walk(e.subExpenses);
+    if (found) return found;
+  }
+  return null;
+};
+
+const partitionSubChildren = (subs: SubExpense[]) => {
+  const branches: SubExpense[] = [];
+  const leaves: SubExpense[] = [];
+  for (const c of subs) {
+    if (c.subExpenses.length > 0 || c.amount === 0) branches.push(c);
+    else leaves.push(c);
+  }
+  return { branches, leaves };
+};
+
+const groupLeavesBySpentOn = (leaves: SubExpense[], monthKey: string) => {
+  const map = new Map<string, SubExpense[]>();
+  const fallback = todayYmdForMonth(monthKey);
+  for (const leaf of leaves) {
+    const key =
+      leaf.spentOn && isYmdInMonthKey(leaf.spentOn, monthKey) ? leaf.spentOn : fallback;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(leaf);
+  }
+  return [...map.entries()].sort(([a], [b]) => b.localeCompare(a));
 };
 
 const nextMonthKey = (key: string) => {
@@ -723,6 +817,7 @@ const SalaryCalculator = () => {
   const [addingSubFor, setAddingSubFor] = useState<string | null>(null);
   const [newSubName, setNewSubName] = useState<string>("");
   const [newSubAmount, setNewSubAmount] = useState<string>("");
+  const [newSubSpentOn, setNewSubSpentOn] = useState<string>(() => todayYmdForMonth(toMonthKey()));
   const subNameInputRef = useRef<HTMLInputElement>(null);
   const addExpenseFormRef = useRef<HTMLDivElement>(null);
   const newExpenseNameRef = useRef<HTMLInputElement>(null);
@@ -804,6 +899,10 @@ const SalaryCalculator = () => {
       cancelled = true;
     };
   }, [historyReady, user, applyExpenseFromLocalStorage]);
+
+  useEffect(() => {
+    setNewSubSpentOn(todayYmdForMonth(monthKey));
+  }, [monthKey]);
 
   // Local auto-save always; cloud upload only after you add/edit (not on hydrate, not on a timer)
   useEffect(() => {
@@ -965,16 +1064,7 @@ const SalaryCalculator = () => {
     });
   };
 
-  const colors = [
-    "bg-emerald-500",
-    "bg-sky-500",
-    "bg-amber-500",
-    "bg-fuchsia-500",
-    "bg-rose-500",
-    "bg-indigo-500",
-    "bg-lime-500",
-    "bg-cyan-500",
-  ];
+  const colors = [...EXPENSE_DOT_COLORS];
 
   const totalUsed = expenses.reduce((sum, e) => sum + (e.hidden ? 0 : e.amount), 0);
   const totalReceivable = receivables.reduce((sum, r) => sum + r.amount, 0);
@@ -1252,6 +1342,12 @@ const SalaryCalculator = () => {
     const amountNum = parseFloat(newSubAmount);
     if (!newSubName.trim() || isNaN(amountNum)) return;
 
+    const parentSub = findSubExpenseNode(expenses, parentId);
+    const spentOn =
+      parentSub?.dailySplit && isYmdInMonthKey(newSubSpentOn, monthKey)
+        ? newSubSpentOn
+        : undefined;
+
     const newSub: SubExpense = {
       id: crypto.randomUUID(),
       name: newSubName.trim(),
@@ -1259,6 +1355,7 @@ const SalaryCalculator = () => {
       paid: false,
       hidden: false,
       subExpenses: [],
+      ...(spentOn ? { spentOn } : {}),
     };
 
     updateNodeById(
@@ -1321,6 +1418,26 @@ const SalaryCalculator = () => {
       (n) => ({ ...n, hidden: !n.hidden }),
       (e) => ({ ...e, hidden: !e.hidden }),
     );
+  };
+
+  const toggleDailySplit = (id: string) => {
+    const today = todayYmdForMonth(monthKey);
+    updateNodeById(id, (n) => {
+      const enabling = !n.dailySplit;
+      if (!enabling) return { ...n, dailySplit: false };
+      const subExpenses = n.subExpenses.map((c) => {
+        if (c.subExpenses.length > 0 || c.amount === 0) return c;
+        return c.spentOn && isYmdInMonthKey(c.spentOn, monthKey)
+          ? c
+          : { ...c, spentOn: today };
+      });
+      return { ...n, dailySplit: true, subExpenses };
+    });
+  };
+
+  const patchSubSpentOn = (id: string, ymd: string) => {
+    if (!isYmdInMonthKey(ymd, monthKey)) return;
+    updateNodeById(id, (n) => ({ ...n, spentOn: ymd }));
   };
 
   // Export to PDF (current month or a saved history entry)
@@ -2172,6 +2289,7 @@ const SalaryCalculator = () => {
                         key={sub.id}
                         node={sub}
                         depth={1}
+                        monthKey={monthKey}
                         ancestorHidden={Boolean(e.hidden)}
                         addingSubFor={addingSubFor}
                         setAddingSubFor={setAddingSubFor}
@@ -2179,11 +2297,15 @@ const SalaryCalculator = () => {
                         setNewSubName={setNewSubName}
                         newSubAmount={newSubAmount}
                         setNewSubAmount={setNewSubAmount}
+                        newSubSpentOn={newSubSpentOn}
+                        setNewSubSpentOn={setNewSubSpentOn}
                         onAddSub={addSubExpense}
                         onRemove={removeNode}
                         onUpdateAmount={updateNodeAmount}
                         onTogglePaid={togglePaid}
                         onToggleHidden={toggleHidden}
+                        onToggleDailySplit={toggleDailySplit}
+                        onPatchSpentOn={patchSubSpentOn}
                         subNameInputRef={subNameInputRef}
                       />
                     ))}
@@ -2714,6 +2836,7 @@ const SalaryCalculator = () => {
 interface SubExpenseRowProps {
   node: SubExpense;
   depth: number;
+  monthKey: string;
   ancestorHidden?: boolean;
   addingSubFor: string | null;
   setAddingSubFor: (id: string | null) => void;
@@ -2721,29 +2844,40 @@ interface SubExpenseRowProps {
   setNewSubName: (v: string) => void;
   newSubAmount: string;
   setNewSubAmount: (v: string) => void;
+  newSubSpentOn: string;
+  setNewSubSpentOn: (v: string) => void;
   onAddSub: (parentId: string) => void;
   onRemove: (id: string) => void;
   onUpdateAmount: (id: string, amount: number) => void;
   onTogglePaid: (id: string) => void;
   onToggleHidden: (id: string) => void;
+  onToggleDailySplit: (id: string) => void;
+  onPatchSpentOn: (id: string, ymd: string) => void;
+  inDailySplitTree?: boolean;
   subNameInputRef: RefObject<HTMLInputElement | null>;
 }
 
 const SubExpenseRow = ({
   node,
   depth,
+  monthKey,
   ancestorHidden = false,
+  inDailySplitTree = false,
   addingSubFor,
   setAddingSubFor,
   newSubName,
   setNewSubName,
   newSubAmount,
   setNewSubAmount,
+  newSubSpentOn,
+  setNewSubSpentOn,
   onAddSub,
   onRemove,
   onUpdateAmount,
   onTogglePaid,
   onToggleHidden,
+  onToggleDailySplit,
+  onPatchSpentOn,
   subNameInputRef,
 }: SubExpenseRowProps) => {
   const effectiveHidden = Boolean(ancestorHidden || node.hidden);
@@ -2754,6 +2888,106 @@ const SubExpenseRow = ({
 
   // Sub can have nested children only if its own amount is 0 (acts as a group)
   const canHaveChildren = node.amount === 0 || hasChildren;
+  const isGroupHeader = canHaveChildren && !isPlus;
+  const { branches, leaves } = partitionSubChildren(node.subExpenses);
+  const dayGroups = node.dailySplit ? groupLeavesBySpentOn(leaves, monthKey) : [];
+  const monthDayMin = ymdInMonthKey(monthKey, 1);
+  const monthDayMax = ymdInMonthKey(monthKey, daysInMonthKey(monthKey));
+  const todayYmd = todayYmdForMonth(monthKey);
+  const yesterdayYmd = yesterdayYmdForMonth(monthKey);
+
+  const childInDailySplit = Boolean(inDailySplitTree || node.dailySplit);
+  const leafSpentYmd =
+    node.spentOn && isYmdInMonthKey(node.spentOn, monthKey) ? node.spentOn : todayYmd;
+  const dayOptions = Array.from({ length: daysInMonthKey(monthKey) }, (_, i) => i + 1);
+
+  const sharedChildProps = {
+    monthKey,
+    ancestorHidden: effectiveHidden,
+    inDailySplitTree: childInDailySplit,
+    addingSubFor,
+    setAddingSubFor,
+    newSubName,
+    setNewSubName,
+    newSubAmount,
+    setNewSubAmount,
+    newSubSpentOn,
+    setNewSubSpentOn,
+    onAddSub,
+    onRemove,
+    onUpdateAmount,
+    onTogglePaid,
+    onToggleHidden,
+    onToggleDailySplit,
+    onPatchSpentOn,
+    subNameInputRef,
+  };
+
+  const renderAddForm = (compact: boolean) => (
+    <div className="space-y-2">
+      {node.dailySplit && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant={newSubSpentOn === todayYmd ? "default" : "outline"}
+            className="h-7 text-xs"
+            onClick={() => setNewSubSpentOn(todayYmd)}
+          >
+            Today
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={newSubSpentOn === yesterdayYmd ? "default" : "outline"}
+            className="h-7 text-xs"
+            onClick={() => setNewSubSpentOn(yesterdayYmd)}
+          >
+            Yesterday
+          </Button>
+          <Input
+            type="date"
+            className="h-7 w-[9.5rem] text-xs"
+            min={monthDayMin}
+            max={monthDayMax}
+            value={newSubSpentOn}
+            onChange={(ev) => setNewSubSpentOn(ev.target.value)}
+          />
+        </div>
+      )}
+      <div className={`flex flex-col sm:flex-row gap-2 ${compact ? "" : ""}`}>
+        <Input
+          ref={subNameInputRef}
+          className={`${compact ? "h-8" : "h-9"} text-sm flex-1 min-w-0`}
+          value={newSubName}
+          onChange={(ev) => setNewSubName(ev.target.value)}
+          onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
+          placeholder="Item name"
+        />
+        <div className="flex gap-2">
+          <Input
+            className={`${compact ? "h-8 sm:w-24" : "h-9 sm:w-28"} text-sm flex-1`}
+            type="number"
+            value={newSubAmount}
+            onChange={(ev) => setNewSubAmount(ev.target.value)}
+            onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
+            placeholder="Amount (- ok)"
+          />
+          <Button type="button" size="sm" className={compact ? "h-8" : "h-9"} onClick={() => onAddSub(node.id)}>
+            Add
+          </Button>
+          <Button
+            size="sm"
+            className={compact ? "h-8" : "h-9"}
+            variant="ghost"
+            onClick={() => setAddingSubFor(null)}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-2">
@@ -2808,6 +3042,28 @@ const SubExpenseRow = ({
             {hasChildren && stillToPay === 0 && !effectiveHidden && (
               <span className="text-[11px] font-medium text-emerald-500">Paid</span>
             )}
+            {isPlus && childInDailySplit && !effectiveHidden && (
+              <div
+                className="flex flex-wrap items-center gap-1.5 mt-1"
+                onClick={(ev) => ev.stopPropagation()}
+              >
+                <span className="text-[10px] text-muted-foreground">Day</span>
+                <select
+                  className="h-6 min-w-[3rem] rounded-md border border-input bg-background px-1 text-[10px]"
+                  value={Number(leafSpentYmd.slice(8, 10))}
+                  onChange={(ev) =>
+                    onPatchSpentOn(node.id, ymdInMonthKey(monthKey, Number(ev.target.value)))
+                  }
+                  aria-label={`Day of month for ${node.name}`}
+                >
+                  {dayOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -2836,56 +3092,72 @@ const SubExpenseRow = ({
         </div>
       </div>
 
+      {isGroupHeader && !effectiveHidden && (
+        <div
+          className="flex items-center justify-between gap-2 pl-6 pr-1 py-0.5"
+          onClick={(ev) => ev.stopPropagation()}
+        >
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`daily-split-${node.id}`}
+              checked={Boolean(node.dailySplit)}
+              onCheckedChange={() => onToggleDailySplit(node.id)}
+            />
+            <label
+              htmlFor={`daily-split-${node.id}`}
+              className="text-[11px] text-muted-foreground cursor-pointer select-none"
+            >
+              Split by day ({daysInMonthKey(monthKey)} days · {formatMonthKey(monthKey)})
+            </label>
+          </div>
+        </div>
+      )}
+
       {hasChildren && (
         <div className="pl-4 space-y-2 border-l border-border/50 ml-2">
-          {node.subExpenses.map((child) => (
-            <SubExpenseRow
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              ancestorHidden={effectiveHidden}
-              addingSubFor={addingSubFor}
-              setAddingSubFor={setAddingSubFor}
-              newSubName={newSubName}
-              setNewSubName={setNewSubName}
-              newSubAmount={newSubAmount}
-              setNewSubAmount={setNewSubAmount}
-              onAddSub={onAddSub}
-              onRemove={onRemove}
-              onUpdateAmount={onUpdateAmount}
-              onTogglePaid={onTogglePaid}
-              onToggleHidden={onToggleHidden}
-              subNameInputRef={subNameInputRef}
-            />
-          ))}
+          {node.dailySplit ? (
+            <>
+              {branches.map((child) => (
+                <SubExpenseRow key={child.id} node={child} depth={depth + 1} {...sharedChildProps} />
+              ))}
+              {dayGroups.map(([ymd, items], idx) => {
+                const strip = EXPENSE_DOT_COLORS[idx % EXPENSE_DOT_COLORS.length];
+                const dayNum = Number(ymd.slice(8, 10));
+                return (
+                  <div
+                    key={ymd}
+                    className={`rounded-md border p-2 space-y-1.5 ${expenseCardTint(strip)}`}
+                  >
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-[11px] font-semibold text-foreground/90">
+                        {formatSpentOnLabel(ymd, monthKey)}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">Day {dayNum}</span>
+                    </div>
+                    {items.map((leaf) => (
+                      <SubExpenseRow
+                        key={leaf.id}
+                        node={leaf}
+                        depth={depth + 1}
+                        {...sharedChildProps}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </>
+          ) : (
+            node.subExpenses.map((child) => (
+              <SubExpenseRow key={child.id} node={child} depth={depth + 1} {...sharedChildProps} />
+            ))
+          )}
         </div>
       )}
 
       {canHaveChildren && !effectiveHidden && (
         <div className="pl-4">
           {addingSubFor === node.id ? (
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Input
-                ref={subNameInputRef}
-                className="h-8 text-sm flex-1 min-w-0"
-                value={newSubName}
-                onChange={(ev) => setNewSubName(ev.target.value)}
-                onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
-                placeholder="Item name"
-              />
-              <div className="flex gap-2">
-                <Input
-                  className="h-8 text-sm flex-1 sm:w-24"
-                  type="number"
-                  value={newSubAmount}
-                  onChange={(ev) => setNewSubAmount(ev.target.value)}
-                  onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
-                  placeholder="Amount (- ok)"
-                />
-                <Button type="button" size="sm" className="h-8" onClick={() => onAddSub(node.id)}>Add</Button>
-                <Button size="sm" className="h-8" variant="ghost" onClick={() => setAddingSubFor(null)}>Cancel</Button>
-              </div>
-            </div>
+            renderAddForm(true)
           ) : (
             <Button
               variant="ghost"
@@ -2896,6 +3168,7 @@ const SubExpenseRow = ({
                 setAddingSubFor(node.id);
                 setNewSubName("");
                 setNewSubAmount("");
+                setNewSubSpentOn(todayYmdForMonth(monthKey));
               }}
             >
               <Plus className="h-3 w-3 shrink-0 opacity-60" />
