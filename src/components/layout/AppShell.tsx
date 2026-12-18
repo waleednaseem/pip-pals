@@ -34,7 +34,7 @@ export const AppShell = ({
         hasPair={Boolean(selectedPair)}
         onNavigate={onNavigate}
       />
-      <SidebarInset>
+      <SidebarInset className="min-w-0 overflow-x-clip">
         <AppHeader
           activeTab={activeTab}
           selectedPair={selectedPair}
@@ -45,7 +45,7 @@ export const AppShell = ({
           onExportCSV={onExportCSV}
           onChangePair={onChangePair}
         />
-        <div className="flex-1 space-y-4 p-3 md:p-5">
+        <div className="flex-1 min-w-0 max-w-full space-y-4 overflow-x-clip p-3 md:p-5">
           <AdBanner />
           {children}
         </div>

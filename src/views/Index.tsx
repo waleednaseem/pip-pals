@@ -263,7 +263,7 @@ const Index = () => {
       onExportCSV={handleExportCSV}
       onChangePair={handleChangePair}
     >
-      <div className="mx-auto w-full max-w-7xl">
+      <div className="mx-auto w-full min-w-0 max-w-7xl">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsContent value="calculator" className="mt-0 space-y-5">
             <AnimatePresence mode="wait">
@@ -359,8 +359,16 @@ const Index = () => {
             <motion.div key="canada" initial="hidden" animate="visible" variants={tabContent}><CanadaFundCalculator /></motion.div>
           </TabsContent>
 
-          <TabsContent value="salary" className="mt-5">
-            <motion.div key="salary" initial="hidden" animate="visible" variants={tabContent}><SalaryCalculator /></motion.div>
+          <TabsContent value="salary" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div
+              key="salary"
+              initial="hidden"
+              animate="visible"
+              variants={tabContent}
+              className="min-w-0 max-w-full [contain:inline-size]"
+            >
+              <SalaryCalculator />
+            </motion.div>
           </TabsContent>
 
           <TabsContent value="totals" className="mt-5">
@@ -1884,7 +1892,7 @@ const SalaryCalculator = () => {
 
   return (
     <>
-      <Card className="w-full">
+      <Card className="w-full min-w-0 max-w-full overflow-x-clip">
       <CardHeader className="pb-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-xl">Expense Calculator</CardTitle>
@@ -1903,7 +1911,7 @@ const SalaryCalculator = () => {
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-6">
+      <CardContent className="min-w-0 space-y-6">
         {/* History Panel */}
         {showHistory && (
           <div className="border rounded-lg p-4 bg-muted/30 space-y-3">
@@ -1926,19 +1934,19 @@ const SalaryCalculator = () => {
                 {history.map((entry) => (
                   <div 
                     key={entry.id} 
-                    className={`flex items-center justify-between p-3 rounded-md border cursor-pointer transition-colors ${
+                    className={`flex flex-col gap-2 p-3 rounded-md border cursor-pointer transition-colors sm:flex-row sm:items-center sm:justify-between ${
                       viewingEntry?.id === entry.id ? "bg-primary/10 border-primary" : "hover:bg-muted"
                     }`}
                     onClick={() => setViewingEntry(viewingEntry?.id === entry.id ? null : entry)}
                   >
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <div className="font-medium text-sm">{entry.date}</div>
                       <div className="text-xs text-muted-foreground">
                         {entry.monthKey ? `${formatMonthKey(entry.monthKey)} · ` : ""}
                         Budget: {entry.salary.toLocaleString()} | Expenses: {entry.totalExpenses.toLocaleString()} | Balance: {entry.remaining.toLocaleString()}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <Button
                         variant="outline"
                         size="sm"
@@ -2021,15 +2029,15 @@ const SalaryCalculator = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2 space-y-2">
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Input
                   type="number"
                   value={salary ? salary : ""}
                   onChange={(e) => setSalary(parseFloat(e.target.value) || 0)}
                   placeholder="Enter amount"
-                  className="flex-1 max-w-[200px]"
+                  className="h-9 w-full min-w-0 max-w-[200px] flex-1"
                 />
-                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                   <Button
                     variant="ghost"
                     onClick={() => setShowHistory(!showHistory)}
@@ -2073,7 +2081,7 @@ const SalaryCalculator = () => {
                   }}
                   variant="outline"
                   size="sm"
-                  className="justify-start"
+                  className="max-w-full flex-wrap justify-start"
                 >
                   <ToggleGroupItem value="bank" aria-label="Bank" className="gap-1.5 px-3">
                     <Landmark className="h-3.5 w-3.5" />
@@ -2221,8 +2229,8 @@ const SalaryCalculator = () => {
                 togglePaid(e.id);
               }}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-3">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -2261,10 +2269,10 @@ const SalaryCalculator = () => {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
                   <div className="text-xs text-muted-foreground">{Math.round(pct(e.amount, e.hidden))}%</div>
                   {hasSubs ? (
-                    <div className="font-semibold text-sm">
+                    <div className="text-sm font-semibold tabular-nums">
                       {(e.hidden ? fullExpenseTreeAmount(e) : e.amount).toLocaleString()}
                     </div>
                   ) : (
@@ -2273,7 +2281,7 @@ const SalaryCalculator = () => {
                       value={e.amount === 0 ? "" : e.amount}
                       onChange={(ev) => updateNodeAmount(e.id, parseFloat(ev.target.value) || 0)}
                       onClick={(ev) => ev.stopPropagation()}
-                      className="w-24 h-8 text-right font-semibold"
+                      className="h-8 w-full max-w-[5.5rem] text-right font-semibold"
                     />
                   )}
                   <Button variant="ghost" size="icon" onClick={(ev) => { ev.stopPropagation(); removeExpense(e.id); }}>
@@ -2283,7 +2291,7 @@ const SalaryCalculator = () => {
               </div>
 
                 {(canAddSub || e.subExpenses.length > 0) && (
-                  <div className="pl-6 space-y-2" onClick={(ev) => ev.stopPropagation()}>
+                  <div className="space-y-2 pl-2 sm:pl-6" onClick={(ev) => ev.stopPropagation()}>
                     {e.subExpenses.map((sub) => (
                       <SubExpenseRow
                         key={sub.id}
@@ -2321,9 +2329,9 @@ const SalaryCalculator = () => {
                             onKeyDown={(ev) => submitOnEnter(ev, () => addSubExpense(e.id))}
                             placeholder="Item name"
                           />
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
                             <Input
-                              className="h-9 text-sm flex-1 sm:w-28"
+                              className="h-9 min-w-0 flex-1 text-sm sm:w-28"
                               type="number"
                               value={newSubAmount}
                               onChange={(ev) => setNewSubAmount(ev.target.value)}
@@ -2521,7 +2529,7 @@ const SalaryCalculator = () => {
                   }`}
                 >
                   <div
-                    className="flex items-center justify-between cursor-pointer"
+                    className="flex cursor-pointer flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
                     onClick={() => {
                       if (isOpen) {
                         setOpenReceivableId(null);
@@ -2534,7 +2542,7 @@ const SalaryCalculator = () => {
                       }
                     }}
                   >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                       <ChevronDown
                         className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
                           isOpen ? "" : "rotate-[-90deg]"
@@ -2763,7 +2771,7 @@ const SalaryCalculator = () => {
     {moneySource === "bank" && (
       <Button
         onClick={() => setShowMonthEnd(true)}
-        className="fixed top-20 right-6 z-50 h-10 gap-1.5 rounded-full px-4 shadow-lg border border-border bg-background text-foreground hover:bg-muted"
+        className="fixed right-3 top-20 z-50 h-10 max-w-[calc(100vw-1.5rem)] gap-1.5 rounded-full border border-border bg-background px-3 text-foreground shadow-lg hover:bg-muted sm:right-6 sm:px-4"
         title="Month End"
         aria-label="Month End"
       >
@@ -2964,9 +2972,9 @@ const SubExpenseRow = ({
           onKeyDown={(ev) => submitOnEnter(ev, () => onAddSub(node.id))}
           placeholder="Item name"
         />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input
-            className={`${compact ? "h-8 sm:w-24" : "h-9 sm:w-28"} text-sm flex-1`}
+            className={`${compact ? "h-8 sm:w-24" : "h-9 sm:w-28"} min-w-0 flex-1 text-sm`}
             type="number"
             value={newSubAmount}
             onChange={(ev) => setNewSubAmount(ev.target.value)}
@@ -2992,7 +3000,7 @@ const SubExpenseRow = ({
   return (
     <div className="space-y-2">
       <div
-        className={`flex items-start justify-between text-sm p-2 rounded gap-2 transition-colors ${
+        className={`flex flex-col gap-2 rounded p-2 text-sm transition-colors sm:flex-row sm:items-start sm:justify-between ${
           effectiveHidden ? "opacity-40 grayscale border-dashed border border-border/30" : ""
         } ${
           isPlus && !effectiveHidden ? "cursor-pointer hover:bg-muted/50 bg-muted/30" : "bg-muted/30"
@@ -3066,9 +3074,9 @@ const SubExpenseRow = ({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
           {hasChildren ? (
-            <span className="font-medium text-sm w-20 text-right">
+            <span className="w-20 text-right text-sm font-medium tabular-nums">
               {groupDisplayAmount.toLocaleString()}
             </span>
           ) : (
@@ -3078,7 +3086,7 @@ const SubExpenseRow = ({
               onChange={(ev) => onUpdateAmount(node.id, parseFloat(ev.target.value) || 0)}
               onClick={(ev) => ev.stopPropagation()}
               disabled={effectiveHidden}
-              className="w-20 h-7 text-right text-sm"
+              className="h-7 w-full max-w-[5rem] text-right text-sm"
             />
           )}
           <Button
@@ -3094,18 +3102,19 @@ const SubExpenseRow = ({
 
       {isGroupHeader && !effectiveHidden && (
         <div
-          className="flex items-center justify-between gap-2 pl-6 pr-1 py-0.5"
+          className="flex items-start justify-between gap-2 py-0.5 pl-2 pr-1 sm:pl-6"
           onClick={(ev) => ev.stopPropagation()}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-start gap-2">
             <Switch
               id={`daily-split-${node.id}`}
               checked={Boolean(node.dailySplit)}
               onCheckedChange={() => onToggleDailySplit(node.id)}
+              className="shrink-0"
             />
             <label
               htmlFor={`daily-split-${node.id}`}
-              className="text-[11px] text-muted-foreground cursor-pointer select-none"
+              className="cursor-pointer select-none text-[11px] leading-snug text-muted-foreground"
             >
               Split by day ({daysInMonthKey(monthKey)} days · {formatMonthKey(monthKey)})
             </label>
@@ -3114,7 +3123,7 @@ const SubExpenseRow = ({
       )}
 
       {hasChildren && (
-        <div className="pl-4 space-y-2 border-l border-border/50 ml-2">
+        <div className="ml-1 space-y-2 border-l border-border/50 pl-2 sm:ml-2 sm:pl-4">
           {node.dailySplit ? (
             <>
               {branches.map((child) => (
@@ -3155,7 +3164,7 @@ const SubExpenseRow = ({
       )}
 
       {canHaveChildren && !effectiveHidden && (
-        <div className="pl-4">
+        <div className="pl-1 sm:pl-4">
           {addingSubFor === node.id ? (
             renderAddForm(true)
           ) : (
@@ -3163,7 +3172,7 @@ const SubExpenseRow = ({
               variant="ghost"
               size="sm"
               type="button"
-              className="h-7 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+              className="h-7 max-w-full gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
               onClick={() => {
                 setAddingSubFor(node.id);
                 setNewSubName("");
