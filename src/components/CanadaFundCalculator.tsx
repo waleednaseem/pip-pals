@@ -412,7 +412,7 @@ export default function CanadaFundCalculator() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="mx-auto min-w-0 max-w-4xl space-y-6">
       {/* Hero Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border/60 pb-4">
         <div className="space-y-1">

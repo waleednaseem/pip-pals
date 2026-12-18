@@ -161,8 +161,8 @@ const FtmoCalculator = () => {
   );
 
   return (
-    <div className="space-y-4">
-      <Card className="glass-card w-full border-0">
+    <div className="min-w-0 max-w-full space-y-4">
+      <Card className="glass-card w-full min-w-0 border-0">
         <CardContent className="p-5 space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

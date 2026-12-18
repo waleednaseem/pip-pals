@@ -98,7 +98,7 @@ const DynamicCalculator = ({ pair, entryPrice, exitPrice }: DynamicCalculatorPro
   };
 
   return (
-    <Card className="glass-card w-full border-0">
+    <Card className="glass-card w-full min-w-0 max-w-full border-0">
       <CardContent className="p-5 space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between">

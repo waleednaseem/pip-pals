@@ -7,7 +7,7 @@ import { GymTracker } from "./GymTracker";
 
 export const MentalHealthHub = () => {
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 max-w-full space-y-4">
       <div className="flex items-center gap-3">
         <div className="w-9 h-9 rounded-xl flex items-center justify-center"
           style={{background: "linear-gradient(135deg, hsl(270 80% 65% / 0.15) 0%, hsl(199 100% 50% / 0.15) 100%)", border: "1px solid hsl(270 80% 65% / 0.25)"}}>
@@ -19,21 +19,21 @@ export const MentalHealthHub = () => {
         </div>
       </div>
 
-      <Tabs defaultValue="dreams" className="w-full">
-        <TabsList className="w-full flex flex-wrap h-auto gap-1 p-1 rounded-xl bg-muted border border-border">
-          <TabsTrigger value="dreams" className="flex-1 min-w-[100px] gap-1.5 text-xs rounded-lg data-[state=active]:bg-primary/10 data-[state=active]:text-primary">
+      <Tabs defaultValue="dreams" className="w-full min-w-0">
+        <TabsList className="flex h-auto w-full min-w-0 flex-wrap gap-1 rounded-xl border border-border bg-muted p-1">
+          <TabsTrigger value="dreams" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1.5 rounded-lg text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary sm:min-w-[100px]">
             <Moon className="h-3.5 w-3.5" />
             Dreams
           </TabsTrigger>
-          <TabsTrigger value="medications" className="flex-1 min-w-[100px] gap-1.5 text-xs rounded-lg data-[state=active]:bg-primary/10 data-[state=active]:text-primary">
+          <TabsTrigger value="medications" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1.5 rounded-lg text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary sm:min-w-[100px]">
             <Pill className="h-3.5 w-3.5" />
             Medications
           </TabsTrigger>
-          <TabsTrigger value="sleep" className="flex-1 min-w-[100px] gap-1.5 text-xs rounded-lg data-[state=active]:bg-primary/10 data-[state=active]:text-primary">
+          <TabsTrigger value="sleep" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1.5 rounded-lg text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary sm:min-w-[100px]">
             <BedDouble className="h-3.5 w-3.5" />
             Sleep
           </TabsTrigger>
-          <TabsTrigger value="gym" className="flex-1 min-w-[100px] gap-1.5 text-xs rounded-lg data-[state=active]:bg-primary/10 data-[state=active]:text-primary">
+          <TabsTrigger value="gym" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1.5 rounded-lg text-xs data-[state=active]:bg-primary/10 data-[state=active]:text-primary sm:min-w-[100px]">
             <Dumbbell className="h-3.5 w-3.5" />
             Gym
           </TabsTrigger>

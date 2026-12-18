@@ -27,7 +27,7 @@ export const AppHeader = ({
   onChangePair,
 }: AppHeaderProps) => {
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur md:px-4">
+    <header className="sticky top-0 z-20 flex h-14 min-w-0 shrink-0 items-center gap-2 overflow-x-clip border-b border-border bg-background/90 px-3 backdrop-blur md:px-4">
       <SidebarTrigger className="-ml-1" />
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-sm font-semibold leading-tight">{getTabLabel(activeTab)}</h1>
@@ -39,7 +39,7 @@ export const AppHeader = ({
               : "Your all-in-one financial dashboard"}
         </p>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
         <button
           type="button"
           onClick={() => onNavigate("notifications")}
@@ -55,12 +55,14 @@ export const AppHeader = ({
         </button>
         <ThemeToggle compact />
         {selectedPair && (
-          <ActionButtons
-            onClearHistory={onClearHistory}
-            onExportCSV={onExportCSV}
-            onChangePair={onChangePair}
-            hasHistory={hasHistory}
-          />
+          <div className="max-[480px]:hidden">
+            <ActionButtons
+              onClearHistory={onClearHistory}
+              onExportCSV={onExportCSV}
+              onChangePair={onChangePair}
+              hasHistory={hasHistory}
+            />
+          </div>
         )}
       </div>
     </header>

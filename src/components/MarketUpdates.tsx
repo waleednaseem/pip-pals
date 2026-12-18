@@ -106,7 +106,7 @@ export default function MarketUpdates() {
   const isXauRelevant = (country: string) => country === "USD";
 
   return (
-    <Card className="w-full card-accent-top">
+    <Card className="card-accent-top w-full min-w-0 max-w-full overflow-hidden">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-2.5">

@@ -66,8 +66,8 @@ export default function TradingSignals() {
   const hotNewsToday = useMemo(() => pairNews.filter(isHotNews), [pairNews]);
 
   return (
-    <div className="space-y-4">
-      <Card className="w-full">
+    <div className="min-w-0 max-w-full space-y-4">
+      <Card className="w-full min-w-0 overflow-hidden">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <CardTitle className="flex items-center gap-2">
@@ -96,8 +96,8 @@ export default function TradingSignals() {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 rounded-lg overflow-hidden border flex flex-col" style={{ height: 520 }}>
+          <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border lg:col-span-2" style={{ height: 520 }}>
               <div className="px-3 py-2 text-sm font-medium border-b bg-muted/30 shrink-0">
                 {pair.label} — Live Chart
               </div>
@@ -106,7 +106,7 @@ export default function TradingSignals() {
               </div>
             </div>
 
-            <div className="rounded-lg overflow-hidden border flex flex-col" style={{ height: 520 }}>
+            <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border" style={{ height: 520 }}>
               <div className="px-3 py-2 text-sm font-medium border-b bg-muted/30 shrink-0">
                 Buy / Sell Signal — {pair.label}
               </div>

@@ -101,10 +101,10 @@ export default function CurrencyConverter() {
   }, [amount, fromCurrency, exchangeRates]);
 
   return (
-    <div className="space-y-5">
-      <Card className="card-accent-top">
+    <div className="min-w-0 max-w-full space-y-5">
+      <Card className="card-accent-top w-full min-w-0">
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-[hsl(199_100%_50%/0.12)] border border-[hsl(199_100%_50%/0.2)]">
                 <ArrowRightLeft className="h-4 w-4 text-[hsl(199_100%_55%)]" />

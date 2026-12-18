@@ -89,7 +89,7 @@ const CalculatorForm = ({ pair, onCalculate }: CalculatorFormProps) => {
   };
 
   return (
-    <Card className="w-full card-accent-top">
+    <Card className="card-accent-top w-full min-w-0 max-w-full">
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">

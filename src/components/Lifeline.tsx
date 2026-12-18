@@ -2086,9 +2086,9 @@ export const Lifeline = ({}: LifelineProps) => {
   const hasExternalCountries = data.settings.externalCountries && data.settings.externalCountries.length > 0;
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-wrap justify-between items-center gap-4">
-        <h2 className="text-3xl font-bold text-primary">Your Lifeline</h2>
+    <div className="min-w-0 max-w-full animate-fade-in space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-2xl font-bold text-primary sm:text-3xl">Your Lifeline</h2>
         <div className="flex items-center gap-2 flex-wrap">
           <div className="text-sm text-muted-foreground bg-secondary/50 px-3 py-1 rounded-full flex items-center gap-1.5">
             <span>{savedCountryConfig.flag}</span>
@@ -2135,36 +2135,36 @@ export const Lifeline = ({}: LifelineProps) => {
       </div>
 
       {/* Main Tabs for Countries */}
-      <Tabs defaultValue="hq" className="w-full">
-        <TabsList className="w-full flex flex-wrap h-auto gap-1 bg-muted/50 p-1">
-          <TabsTrigger value="hq" className="flex-1 min-w-[100px] gap-1">
+      <Tabs defaultValue="hq" className="w-full min-w-0">
+        <TabsList className="flex h-auto w-full min-w-0 flex-wrap gap-1 bg-muted/50 p-1">
+          <TabsTrigger value="hq" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
             <LayoutDashboard className="h-4 w-4" />
             HQ
           </TabsTrigger>
-          <TabsTrigger value="main" className="flex-1 min-w-[100px] gap-1">
+          <TabsTrigger value="main" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
             {savedCountryConfig.flag} {savedCountryConfig.name}
           </TabsTrigger>
           {hasExternalCountries && data.settings.externalCountries?.map(country => {
             const config = COUNTRY_TAX_CONFIG[country as CountryKey];
             return (
-              <TabsTrigger key={country} value={country} className="flex-1 min-w-[100px] gap-1">
+              <TabsTrigger key={country} value={country} className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
                 {config.flag} {config.name}
               </TabsTrigger>
             );
           })}
-          <TabsTrigger value="analytics" className="flex-1 min-w-[100px] gap-1">
+          <TabsTrigger value="analytics" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
             <PieChart className="h-4 w-4" />
             Analytics
           </TabsTrigger>
-          <TabsTrigger value="calendar" className="flex-1 min-w-[100px] gap-1">
+          <TabsTrigger value="calendar" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
             <CalendarDays className="h-4 w-4" />
             Calendar
           </TabsTrigger>
-          <TabsTrigger value="subscriptions" className="flex-1 min-w-[100px] gap-1">
+          <TabsTrigger value="subscriptions" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
             <Repeat className="h-4 w-4" />
             Subs
           </TabsTrigger>
-          <TabsTrigger value="family" className="flex-1 min-w-[100px] gap-1">
+          <TabsTrigger value="family" className="min-w-[calc(50%-0.25rem)] flex-1 gap-1 sm:min-w-[100px]">
             <Heart className="h-4 w-4" />
             Family
           </TabsTrigger>

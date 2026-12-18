@@ -264,70 +264,77 @@ const Index = () => {
       onChangePair={handleChangePair}
     >
       <div className="mx-auto w-full min-w-0 max-w-7xl">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsContent value="calculator" className="mt-0 space-y-5">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
+          <TabsContent value="calculator" className="mt-0 min-w-0 space-y-5 focus-visible:outline-none">
             <AnimatePresence mode="wait">
-              <motion.div key="calculator" initial="hidden" animate="visible" exit="exit" variants={tabContent} className="space-y-5">
+              <motion.div
+                key="calculator"
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                variants={tabContent}
+                className="min-w-0 max-w-full space-y-5 [contain:inline-size]"
+              >
                 {selectedPair && <CalculatorForm pair={selectedPair} onCalculate={handleCalculate} />}
                 <TradeHistory trades={trades} />
               </motion.div>
             </AnimatePresence>
           </TabsContent>
 
-          <TabsContent value="converter" className="mt-5">
-            <motion.div key="converter" initial="hidden" animate="visible" variants={tabContent}><CurrencyConverter /></motion.div>
+          <TabsContent value="converter" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="converter" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><CurrencyConverter /></motion.div>
           </TabsContent>
 
-          <TabsContent value="market-updates" className="mt-5">
-            <motion.div key="market" initial="hidden" animate="visible" variants={tabContent}><MarketUpdates /></motion.div>
+          <TabsContent value="market-updates" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="market" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><MarketUpdates /></motion.div>
           </TabsContent>
 
-          <TabsContent value="trading-signals" className="mt-5">
-            <motion.div key="signals" initial="hidden" animate="visible" variants={tabContent}><TradingSignals /></motion.div>
+          <TabsContent value="trading-signals" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="signals" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><TradingSignals /></motion.div>
           </TabsContent>
 
-          <TabsContent value="business-ideas" className="mt-5">
-            <motion.div key="biz" initial="hidden" animate="visible" variants={tabContent}><BusinessIdeas /></motion.div>
+          <TabsContent value="business-ideas" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="biz" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><BusinessIdeas /></motion.div>
           </TabsContent>
 
-          <TabsContent value="dynamic-calc" className="mt-5">
-            <motion.div key="dynCalc" initial="hidden" animate="visible" variants={tabContent}><DynamicCalculator pair={selectedPair} /></motion.div>
+          <TabsContent value="dynamic-calc" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="dynCalc" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><DynamicCalculator pair={selectedPair} /></motion.div>
           </TabsContent>
 
-          <TabsContent value="lotfit" className="mt-5">
-            <motion.div key="lotfit" initial="hidden" animate="visible" variants={tabContent}><LotFitCalculator /></motion.div>
+          <TabsContent value="lotfit" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="lotfit" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><LotFitCalculator /></motion.div>
           </TabsContent>
 
-          <TabsContent value="ftmo" className="mt-5">
-            <motion.div key="ftmo" initial="hidden" animate="visible" variants={tabContent}><FtmoCalculator /></motion.div>
+          <TabsContent value="ftmo" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="ftmo" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><FtmoCalculator /></motion.div>
           </TabsContent>
 
-          <TabsContent value="time-convert" className="mt-5">
-            <motion.div key="time" initial="hidden" animate="visible" variants={tabContent}><TimeConversion /></motion.div>
+          <TabsContent value="time-convert" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="time" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><TimeConversion /></motion.div>
           </TabsContent>
 
-          <TabsContent value="lifeline" className="mt-5">
-            <motion.div key="lifeline" initial="hidden" animate="visible" variants={tabContent}><Lifeline /></motion.div>
+          <TabsContent value="lifeline" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="lifeline" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><Lifeline /></motion.div>
           </TabsContent>
 
-          <TabsContent value="group-expenses" className="mt-5">
-            <motion.div key="grpExp" initial="hidden" animate="visible" variants={tabContent}><GroupExpenses /></motion.div>
+          <TabsContent value="group-expenses" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="grpExp" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><GroupExpenses /></motion.div>
           </TabsContent>
 
-          <TabsContent value="kanban" className="mt-5">
-            <motion.div key="kanban" initial="hidden" animate="visible" variants={tabContent}><KanbanHub /></motion.div>
+          <TabsContent value="kanban" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="kanban" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><KanbanHub /></motion.div>
           </TabsContent>
 
-          <TabsContent value="mental-health" className="mt-5">
-            <motion.div key="mental" initial="hidden" animate="visible" variants={tabContent}><MentalHealthHub /></motion.div>
+          <TabsContent value="mental-health" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="mental" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><MentalHealthHub /></motion.div>
           </TabsContent>
 
-          <TabsContent value="advertising" className="mt-5">
-            <motion.div key="ads" initial="hidden" animate="visible" variants={tabContent}><AdvertisingTab /></motion.div>
+          <TabsContent value="advertising" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="ads" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><AdvertisingTab /></motion.div>
           </TabsContent>
 
-          <TabsContent value="notifications" className="mt-5">
-            <motion.div key="notifs" initial="hidden" animate="visible" variants={tabContent}>
+          <TabsContent value="notifications" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="notifs" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]">
               <Notifications onNavigate={(t) => {
                 if (t.type === "wife" || t.type === "child") setActiveTab("lifeline");
                 else if (t.type === "loan") setActiveTab("lifeline");
@@ -336,7 +343,8 @@ const Index = () => {
             </motion.div>
           </TabsContent>
 
-          <TabsContent value="tax" className="mt-6">
+          <TabsContent value="tax" className="mt-6 min-w-0 focus-visible:outline-none">
+            <div className="min-w-0 max-w-full [contain:inline-size]">
             {(() => {
               const lifelineData = getLifelineData();
               if (!lifelineData) {
@@ -353,10 +361,11 @@ const Index = () => {
                 />
               );
             })()}
+            </div>
           </TabsContent>
 
-          <TabsContent value="canada" className="mt-5">
-            <motion.div key="canada" initial="hidden" animate="visible" variants={tabContent}><CanadaFundCalculator /></motion.div>
+          <TabsContent value="canada" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="canada" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><CanadaFundCalculator /></motion.div>
           </TabsContent>
 
           <TabsContent value="salary" className="mt-5 min-w-0 focus-visible:outline-none">
@@ -371,12 +380,12 @@ const Index = () => {
             </motion.div>
           </TabsContent>
 
-          <TabsContent value="totals" className="mt-5">
-            <motion.div key="totals" initial="hidden" animate="visible" variants={tabContent}><TotalsSummary totals={totals} /></motion.div>
+          <TabsContent value="totals" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="totals" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><TotalsSummary totals={totals} /></motion.div>
           </TabsContent>
 
-          <TabsContent value="pair" className="mt-5">
-            <motion.div key="pair" initial="hidden" animate="visible" variants={tabContent}><PairSelector selectedPair={selectedPair} onSelectPair={handleSelectPair} /></motion.div>
+          <TabsContent value="pair" className="mt-5 min-w-0 focus-visible:outline-none">
+            <motion.div key="pair" initial="hidden" animate="visible" variants={tabContent} className="min-w-0 max-w-full [contain:inline-size]"><PairSelector selectedPair={selectedPair} onSelectPair={handleSelectPair} /></motion.div>
           </TabsContent>
         </Tabs>
       </div>

@@ -13,7 +13,7 @@ interface TradeHistoryProps {
 const TradeHistory = ({ trades }: TradeHistoryProps) => {
   if (trades.length === 0) {
     return (
-      <Card className="w-full">
+      <Card className="w-full min-w-0 max-w-full">
         <CardHeader>
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-[hsl(270_80%_65%/0.12)] border border-[hsl(270_80%_65%/0.2)]">
@@ -37,7 +37,7 @@ const TradeHistory = ({ trades }: TradeHistoryProps) => {
   const reversed = trades.slice().reverse();
 
   return (
-    <Card className="w-full card-accent-purple">
+    <Card className="card-accent-purple w-full min-w-0 max-w-full">
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
